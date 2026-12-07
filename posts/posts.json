@@ -3,6 +3,241 @@
   "updated": "2026-12-07",
   "posts": [
     {
+      "id": "metalslug-1996",
+      "kicker": "ARCHIVE POST / 05",
+      "game": "metalslug",
+      "title": "메탈슬러그: 한 발에 죽는 오락실의 교과서",
+      "subtitle": "1996년 네오지오, 버튼 셋과 체력바 없는 런 앤 건",
+      "date": "2026-12-07",
+      "released": "1996-04-19",
+      "platform": "Arcade",
+      "genre": "런 앤 건",
+      "year": "1996",
+      "readingTime": "약 7분",
+      "theme": "green",
+      "summary": "아이렘 출신 개발진이 세운 나스카의 두 번째 작품. 한 발에 죽는 규칙, 포로 구출, 그리고 30년을 버틴 도트로 오락실 세대를 붙잡은 1996년 네오지오 런 앤 건.",
+      "tags": [
+        "네오지오",
+        "아케이드",
+        "런 앤 건",
+        "SNK",
+        "나스카",
+        "1코인 클리어",
+        "1996"
+      ],
+      "blocks": [
+        {
+          "type": "lead",
+          "text": "1996년 4월 19일. 버튼은 세 개, 체력바는 없다. 총알 한 발, 칼 한 번에 목숨이 날아간다. 《메탈슬러그》는 그 잔인할 만큼 단순한 규칙 하나로 오락실 세대를 붙잡았다. 그리고 30년이 지난 지금도, 이 게임의 도트는 ‘아직 아무도 못 따라왔다’는 말을 듣는다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslugng.jpg",
+          "alt": "네오지오 AES 1편 패키지 아트",
+          "caption": "네오지오 AES 《메탈슬러그》 패키지 아트 — 마르코와 SV-001 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "fact",
+          "text": "한 장으로 보는 기본 정보"
+        },
+        {
+          "type": "facts",
+          "items": [
+            [
+              "발매",
+              "1996년 4월 19일 (MVS) / 1996년 5월 24일 (AES)"
+            ],
+            [
+              "기종",
+              "네오지오 MVS · AES"
+            ],
+            [
+              "장르",
+              "런 앤 건"
+            ],
+            [
+              "개발·발매",
+              "나스카 / SNK"
+            ],
+            [
+              "디렉터",
+              "쿠조 카즈마"
+            ],
+            [
+              "아트",
+              "아키오 오야부"
+            ],
+            [
+              "음악",
+              "타쿠시 히야무타 (HIYA!)"
+            ],
+            [
+              "플레이 인원",
+              "1~2인 동시"
+            ]
+          ]
+        },
+        {
+          "type": "h2",
+          "id": "nazca",
+          "text": "아이렘 사람들이 만든 나스카"
+        },
+        {
+          "type": "p",
+          "text": "나스카는 1994년 오사카에서 문을 연 작은 스튜디오다. 아이렘이 게임 사업에서 손을 떼자 《해저대전쟁》 《언더커버 캅스》 《건포스 II》를 만든 개발진 15명 남짓이 SNK의 자금으로 회사를 세웠다. 《메탈슬러그》는 그들의 두 번째 작품이었고, 1996년 10월 나스카는 SNK에 흡수된다. 회사가 사라진 뒤에 남은 이름이 이 게임이다."
+        },
+        {
+          "type": "h2",
+          "id": "tank",
+          "text": "전차가 주인공이던 시절"
+        },
+        {
+          "type": "p",
+          "text": "처음 기획에서 플레이어가 조종하는 것은 전차 SV-001 하나뿐이었다. 그런데 개발진 하마다가 적병용 그래픽으로 인간 캐릭터를 슬쩍 만들어 보여줬고, 그 순간 게임의 방향이 바뀐다. ‘인간과 탑승 기체’가 함께 싸우는 구조. 로케테스트에서 두 번 실패한 뒤 6개월을 다시 설계해 완성했다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-12.png",
+          "alt": "SV-001에 탑승해 캐논을 쏘는 화면",
+          "caption": "SV-001에 탑승한 화면, 좌하단에 캐논 잔탄이 표시된다 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "onehit",
+          "text": "한 발에 죽는 게임"
+        },
+        {
+          "type": "p",
+          "text": "무기는 권총과 나이프, 수류탄 열 발. 떨어진 헤비 머신건이나 샷건은 하나만 들 수 있고, 한 대 맞으면 그대로 잃는다. 대신 적과 부딪혀도 즉사하지 않는다. 《콘트라》와 갈라지는 지점이 바로 여기다. 칼을 들고 파고들 수 있기 때문에 이 게임은 ‘숨는 게임’이 아니라 ‘파고드는 게임’이 된다."
+        },
+        {
+          "type": "p",
+          "text": "포로를 구하면 무기와 아이템을 준다. 그런데 미션 도중에 죽으면 구출 숫자가 0으로 돌아간다. 한 명 살리려다 판을 말아먹는 일이 반복되면서, 이 게임의 욕심과 손실은 한 몸이 된다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-4.png",
+          "alt": "낙하산 부대가 쏟아지는 구간",
+          "caption": "낙하산 부대가 쏟아지는 구간 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "idle",
+          "text": "적도 밥을 먹고 잔다"
+        },
+        {
+          "type": "p",
+          "text": "이 게임의 진짜 자랑은 움직이지 않는 적의 숫자다. 담배를 피우고, 낮잠을 자고, 갑자기 화들짝 놀라는 병사들. 미야자키 작품에서 영감을 받은 비주얼은 원래 슈팅 게임으로 출발한 기획의 흔적을 남긴다. 달리면서 쏘는 구간과, 멈춰 서서 화면 전체를 보여주는 구간이 번갈아 나오는 이유다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-3.png",
+          "alt": "역 대합실의 적병들",
+          "caption": "역 대합실, 탁자에 둘러앉은 적병과 해골 독수리 깃발·괘종시계 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "stages",
+          "text": "정글에서 저택까지"
+        },
+        {
+          "type": "p",
+          "text": "미션은 정글의 거대 석상에서 시작해, 강 위의 통나무 마을, 역 대합실, 저택 내부, 설원, 그리고 시가지로 이어진다. 한 화면 안에 배경 레이어를 네다섯 장씩 겹쳐 놓은 도트는, 지금 봐도 1996년 아케이드 기판이 이만큼 그릴 수 있었나 싶을 정도다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-1.png",
+          "alt": "정글의 거대 석상 앞에서 매달린 마르코",
+          "caption": "정글의 거대 석상 앞에서 매달린 마르코 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-11.png",
+          "alt": "저택 내부",
+          "caption": "저택 내부, 계단과 책장·병 진열장 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "boss",
+          "text": "기체와 보스"
+        },
+        {
+          "type": "p",
+          "text": "보스전은 대개 화면을 가득 채우는 대형 기체와의 싸움이다. 발칸은 무한, 캐논은 제한. 세 번 맞으면 파괴 경고가 뜨고, 마지막에는 스스로 돌진해 자폭한다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-14.png",
+          "alt": "시가지, 헬리콥터와 폭발",
+          "caption": "시가지, 헬리콥터와 폭발 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-17.png",
+          "alt": "창고 구역의 거대 건쉽",
+          "caption": "창고 구역의 거대 건쉽 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "coins",
+          "text": "한 발에 죽으니까, 동전을 쌓았다"
+        },
+        {
+          "type": "p",
+          "text": "체력바가 없으니 실력은 곧 ‘죽지 않는 시간’이 된다. 한국 오락실에서는 백 원짜리 동전을 수십 개 쌓아 두고 점수를 겨루는 풍경이 흔했다. 2004년 전자신문은 “누가 더 높은 점수를 기록하느냐에 목숨을 걸고 매니아들은 치열한 경쟁을 벌였다”고 그 시절을 적었다. ‘노다이 원코인’은 지금도 이 게임을 하는 사람들의 성취 지표다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-8.png",
+          "alt": "설원 폐허 구간의 폭발",
+          "caption": "설원 폐허 구간의 폭발 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "after",
+          "text": "그 뒤의 30년"
+        },
+        {
+          "type": "p",
+          "text": "2편과 X, 그리고 분기 루트로 유명한 3편까지 시리즈는 계속됐다. 4편은 한국의 메가엔터프라이즈가 공동 개발했고, 2008년에는 합본 《메탈슬러그 앤솔로지》가 국내 Wii로도 나왔다. 2026년, 서른 살이 된 시리즈는 리부트를 예고하고 있다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/metalslug/metalslug-16.png",
+          "alt": "부서진 다리 위를 지나는 폭격기",
+          "caption": "부서진 다리 위를 지나는 폭격기 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "id": "note",
+          "text": "아카이브 노트"
+        },
+        {
+          "type": "p",
+          "text": "한 발에 죽는 규칙 하나로, 동전과 손끝과 기억을 오래 붙잡아 둔 게임. 그 화면을 1996년의 기록으로 남겨 둔다."
+        },
+        {
+          "type": "p",
+          "text": "기록은 계속된다. 다음 채널에서 만나자."
+        }
+      ],
+      "sources": [
+        {
+          "label": "Metal Slug — Hardcore Gaming 101",
+          "url": "https://hg101.kontek.net/metalslug/metalslug.htm"
+        },
+        {
+          "label": "Metal Slug — Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Metal_Slug_(video_game)"
+        },
+        {
+          "label": "Metal Slug — MobyGames",
+          "url": "https://www.mobygames.com/game/1608/metal-slug/"
+        }
+      ]
+    },
+    {
       "id": "panzer-1995",
       "kicker": "ARCHIVE POST / 04",
       "game": "panzer",
