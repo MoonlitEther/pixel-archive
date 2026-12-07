@@ -176,7 +176,8 @@
           "type": "image",
           "src": "https://cdn.mobygames.com/covers/3924688-beyond-oasis-genesis-front-cover.jpg",
           "alt": "북미판 《Beyond Oasis》 패키지 커버 아트",
-          "caption": "북미판 《Beyond Oasis》 패키지 커버 아트 (출처: MobyGames)"
+          "caption": "북미판 《Beyond Oasis》 패키지 커버 아트 (출처: MobyGames)",
+          "size": "cover"
         },
         {
           "type": "ul",
