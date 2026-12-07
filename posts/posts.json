@@ -3,6 +3,168 @@
   "updated": "2026-12-08",
   "posts": [
     {
+      "id": "rbffs-1998",
+      "kicker": "ARCHIVE POST / 09",
+      "game": "rbffs",
+      "title": "열투 리얼바웃 아랑전설 스페셜: 마지막 카트리지",
+      "subtitle": "1998년 게임보이 · 14명, 2라인, 브레이크샷까지",
+      "date": "2026-12-08",
+      "released": "1998-03-27",
+      "platform": "Game Boy",
+      "genre": "대전격투",
+      "year": "1998",
+      "readingTime": "약 6분",
+      "theme": "blue",
+      "summary": "게임보이에서 격투 게임이 끝나던 시기, 타카라와 가이브레인이 마지막으로 내놓은 열투. 14명, 2라인, 브레이크샷까지. 4색 액정에 담을 수 있는 건 여기까지였다.",
+      "tags": [
+        "게임보이",
+        "대전격투",
+        "SNK",
+        "타카라",
+        "열투",
+        "리얼바웃 아랑전설",
+        "1998"
+      ],
+      "blocks": [
+        {
+          "type": "lead",
+          "text": "1998년 3월 27일. 게임보이에서 격투 게임이 끝나던 시기, 타카라와 가이브레인이 마지막으로 내놓은 열투였다. 14명, 2라인, 브레이크샷까지. 4색 액정에 담을 수 있는 건 여기까지였다."
+        },
+        {
+          "type": "image",
+          "src": "https://images.launchbox-app.com//6fd3418f-69ff-4677-b0fd-0a56de55b369.png",
+          "alt": "게임보이판 《리얼바웃 아랑전설 스페셜》 타이틀 화면",
+          "caption": "《Real Bout SPECIAL》 타이틀. ©SNK 1996 ©TAKARA 1998 (출처: LaunchBox Games Database)"
+        },
+        {
+          "type": "h2",
+          "text": "한 장으로 보는 기본 정보"
+        },
+        {
+          "type": "facts",
+          "items": [
+            [
+              "발매",
+              "1998년 3월 27일 · 3,980엔 (세제외)"
+            ],
+            [
+              "기종",
+              "게임보이 (슈퍼 게임보이 대응)"
+            ],
+            [
+              "발매·개발",
+              "타카라 / 가이브레인"
+            ],
+            [
+              "장르·인원",
+              "대전격투 · 1~2인"
+            ],
+            [
+              "원작",
+              "1996년 네오지오 《리얼바웃 아랑전설 스페셜》"
+            ],
+            [
+              "로스터",
+              "14인 (기본 8인 + 야마자키·빌리·로렌스·크라우저 + 히든 기스·이오리)"
+            ]
+          ]
+        },
+        {
+          "type": "h2",
+          "text": "2라인을 그대로"
+        },
+        {
+          "type": "p",
+          "text": "원작의 2라인 시스템을 유지했다. 대신 EX 캐릭터는 없고, 캐릭터별 엔딩도 전용 승리 메시지도 없다. 승부의 규칙은 가져오되, 이야기의 몫은 덜어 낸 이식이다."
+        },
+        {
+          "type": "p",
+          "text": "2라인은 앞뒤 두 줄을 오가며 싸우는 구조다. 화면이 좁은 게임보이에서 이걸 그대로 남긴 것 자체가 이 이식의 의지다."
+        },
+        {
+          "type": "p",
+          "text": "대공기와 타이거킥 같은 기술은 원작보다 히트 수가 두 배 이상으로 늘어 다단히트가 됐다. 한 번 맞으면 여러 번 맞는 화면이 게임보이에서도 그대로 나온다."
+        },
+        {
+          "type": "image",
+          "src": "https://images.launchbox-app.com//1082b1a8-151a-4fe0-858c-1f8efab38086.png",
+          "alt": "테리 vs 앤디, 항구 스테이지",
+          "caption": "테리 vs 앤디, 항구 스테이지 (출처: LaunchBox Games Database)"
+        },
+        {
+          "type": "h2",
+          "text": "브레이크샷, 그리고 화면 끝"
+        },
+        {
+          "type": "p",
+          "text": "초필과 잠재능력까지 브레이크샷으로 끊을 수 있다. 상대의 기술을 끊고 반격으로 이어 가는 시스템이, 이 판에서는 더 넓게 열려 있다. 화면 끝은 부서지지 않고, 대신 내구력이 다하면 아이템이 떨어지고 상대가 기절한다."
+        },
+        {
+          "type": "p",
+          "text": "콤보 보정과 잔여 체력 보정이 없어서 한 번 크게 넣으면 그대로 끝난다. 네오지오판의 그 무자비한 계산이 4색 액정 위에서도 그대로 돌아간다."
+        },
+        {
+          "type": "image",
+          "src": "https://hg101.kontek.net/fatalfury/rbffs-sgb.png",
+          "alt": "슈퍼 게임보이 프레임 속 테리 vs 마이",
+          "caption": "슈퍼 게임보이 프레임 속 테리 vs 마이 (출처: Hardcore Gaming 101)"
+        },
+        {
+          "type": "h2",
+          "text": "마지막 열투"
+        },
+        {
+          "type": "p",
+          "text": "이 작품이 게임보이 열투의 끝이다. 이후 게임보이 컬러로 세대가 넘어가고, 휴대용 격투 게임의 자리도 바뀌었다."
+        },
+        {
+          "type": "p",
+          "text": "해외 평론은 뻣뻣하고 플레이가 어렵다는 쪽으로 냉정했지만, 1994년부터 이어진 여덟 편의 마지막이라는 점은 분명하다."
+        },
+        {
+          "type": "p",
+          "text": "여덟 편 동안 게임보이는 네오지오의 로스터와 시스템을 매번 조금씩 다른 방식으로 접어 넣었다. 그 접기의 마지막이 이 카트리지다."
+        },
+        {
+          "type": "h2",
+          "text": "아카이브 노트"
+        },
+        {
+          "type": "image",
+          "src": "https://images.launchbox-app.com//a12d88cc-bedc-4554-8e08-9b08189b0d57.jpg",
+          "alt": "일본판 《열투 리얼바웃 아랑전설 스페셜》 패키지",
+          "caption": "일본판 패키지 (출처: LaunchBox Games Database)",
+          "size": "cover"
+        },
+        {
+          "type": "p",
+          "text": "4색 액정에 네오지오를 밀어 넣은 여덟 번의 시도가 여기서 닫혔다. 그 마지막 카트리지를 기록으로 남긴다."
+        },
+        {
+          "type": "p",
+          "text": "기록은 계속된다. 다음 채널에서 만나자."
+        }
+      ],
+      "sources": [
+        {
+          "label": "Nettou Real Bout Garou Densetsu Special — LaunchBox Games Database",
+          "url": "https://gamesdb.launchbox-app.com/games/details/31645"
+        },
+        {
+          "label": "リアルバウト餓狼伝説 — Wikipedia (ja)",
+          "url": "https://ja.wikipedia.org/wiki/リアルバウト餓狼伝説"
+        },
+        {
+          "label": "Nettou Real Bout Fatal Fury Special — Hardcore Gaming 101",
+          "url": "https://hg101.kontek.net/fatalfury/fatalfury4.htm"
+        },
+        {
+          "label": "熱闘リアルバウト餓狼伝説スペシャル — Wikipedia (ja)",
+          "url": "https://ja.wikipedia.org/wiki/熱闘リアルバウト餓狼伝説スペシャル"
+        }
+      ]
+    },
+    {
       "id": "kof96-1997",
       "kicker": "ARCHIVE POST / 08",
       "game": "kof96",
