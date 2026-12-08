@@ -1,0 +1,19 @@
+{
+ "updated": "2026-12-08",
+ "magazines": [
+  {
+   "id": "netpower-1999-10",
+   "title": "Net Power 1999년 10월호",
+   "subtitle": "창간호",
+   "publisher": "NET POWER",
+   "date": "1999-10",
+   "pages": 233,
+   "cover": "001.webp",
+   "dir": "magazines/netpower-1999-10/",
+   "format": "webp",
+   "width": 978,
+   "height": 1368,
+   "bytes": 30767818
+  }
+ ]
+}
