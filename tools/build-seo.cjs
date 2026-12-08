@@ -1,0 +1,33 @@
+function generateSEO(index,data){
+ const base="https://moonlitether.github.io/pixel-archive/";
+ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const url=p=>base+"articles/"+p.id+"/";
+ const posts=data.posts;
+ if(!Array.isArray(posts)||new Set(posts.map(p=>p.id)).size!==posts.length||posts.some(p=>!/^[a-z0-9][a-z0-9-]*$/.test(p.id)||!p.title||!Array.isArray(p.blocks)))throw Error("Invalid post IDs or content");
+ const start=index.indexOf("function postBlocks(p)"),end=index.indexOf("function postDetail(",start);
+ if(start<0||end<0)throw Error("post renderer missing");
+ const render=new Function("esc",index.slice(start,end)+";return postBlocks;")(esc);
+ const css=[...index.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/g)].map(m=>m[1]).join("\n")+"\n.article-nav{display:flex;gap:16px;flex-wrap:wrap;margin:16px 0 24px}.article-list{display:grid;gap:16px}.article-list a{display:block;text-decoration:none}.article-list a:hover h2{text-decoration:underline}.post-body img{max-width:100%;height:auto}.article-list h2{font-size:20px}.article-nav a{text-decoration:none}.article-list .card{padding:20px}";
+ const files={"articles/article.css":css};
+ const label=v=>({"FC / NES":"패미컴",SNES:"슈퍼 패미컴",Saturn:"세가 새턴",Arcade:"아케이드","Game Boy":"게임보이"})[v]||v||"";
+ const header=`<header><div class="wrap head"><a class="logo" href="${base}">PIXEL ARCHIVE<small>RETRO TO MODERN</small></a><nav><a class="btn" href="${base}">홈</a><a class="btn" href="${base}#games">게임 아카이브</a><a class="btn" href="${base}articles/">포스팅 목록</a></nav></div></header>`;
+ const shell=(title,description,canonical,body,schema,image)=>`<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}"><meta name="robots" content="index,follow"><link rel="canonical" href="${esc(canonical)}"><meta property="og:type" content="${schema?"article":"website"}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:locale" content="ko_KR">${image?`<meta property="og:image" content="${esc(image)}">`:""}<link rel="stylesheet" href="${base}articles/article.css"><link rel="alternate" type="application/rss+xml" title="Pixel Archive RSS" href="${base}rss.xml">${schema?`<script type="application/ld+json">${JSON.stringify(schema).replace(/</g,"\\u003c")}</script>`:""}</head><body>${header}<main class="wrap">${body}</main><footer class="wrap muted">PIXEL ARCHIVE · <a href="${base}">게임룸으로 돌아가기</a></footer></body></html>`;
+ const resolve=v=>{try{return new URL(v,base).href}catch{return ""}};
+ for(const p of posts){
+ const canonical=url(p),description=p.summary||p.subtitle||p.title;
+ const cover=(p.blocks.find(b=>b.type==="image"&&b.size==="cover")||p.blocks.find(b=>b.type==="image"))?.src;
+ const image=cover?resolve(cover):"";
+ const schema={"@context":"https://schema.org","@type":"BlogPosting",headline:p.title,description,datePublished:p.date,mainEntityOfPage:canonical,inLanguage:"ko",publisher:{"@type":"Organization",name:"Pixel Archive",url:base},...(image?{image}:{}),...(p.tags?.length?{keywords:p.tags.join(", ")}:{})};
+ const related=posts.filter(x=>x.id!==p.id).sort((a,b)=>Number(b.platform===p.platform)-Number(a.platform===p.platform)||Number(b.genre===p.genre)-Number(a.genre===p.genre)).slice(0,3);
+ const tag=x=>`<span class="tag">${esc(x)}</span>`;
+ const sources=(p.sources||[]).map(x=>`<li><a href="${esc(resolve(x.url))}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a></li>`).join("");
+ const normalized={...p,blocks:p.blocks.map(b=>b.type==="image"?{...b,src:resolve(b.src)}:b)};
+ const body=`<div class="article-nav"><a href="${base}articles/">← 포스팅 목록</a><a href="${base}#post/${esc(p.id)}">기존 게임룸에서 보기</a></div><article class="section post-head"><div class="kicker">${esc(p.kicker||"ARCHIVE POST")}</div><h1>${esc(p.title)}</h1><p class="post-subtitle">${esc(p.subtitle||"")}</p><div class="post-meta">${tag(label(p.platform))}${tag(p.genre||"")}${tag(p.year||"")}<small>${esc(p.date)} · ${esc(p.readingTime||"")} · PIXEL ARCHIVE</small></div><div class="detail"><div class="panel post-body">${render(normalized)}</div><aside><div class="panel"><h3>태그</h3><p>${(p.tags||[]).map(tag).join("")}</p></div>${related.length?`<div class="panel"><h3>관련 게시물</h3>${related.map(x=>`<p><a href="${url(x)}">${esc(x.title)}</a></p>`).join("")}</div>`:""}${sources?`<div class="panel"><h3>참고</h3><ul class="post-sources">${sources}</ul></div>`:""}</aside></div></article>`;
+ files["articles/"+p.id+"/index.html"]=shell(p.title+" | Pixel Archive",description,canonical,body,schema,image);
+ }
+ files["articles/index.html"]=shell("게임 포스팅 목록 | Pixel Archive","Pixel Archive 레트로 게임 리뷰와 게임 역사 포스팅 목록.",base+"articles/",`<h1>게임 포스팅 목록</h1><p class="muted">전체 ${posts.length}개 게시물</p><div class="article-list">${posts.map(p=>`<a class="card" href="${url(p)}"><span class="tag">${esc(label(p.platform))}</span><span class="tag">${esc(p.year)}</span><h2>${esc(p.title)}</h2><p>${esc(p.summary||"")}</p><small>${esc(p.date)}</small></a>`).join("")}</div>`,null,null);
+ files["sitemap.xml"]=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[base,base+"articles/",...posts.map(url)].map(x=>`  <url><loc>${esc(x)}</loc></url>`).join("\n")}\n</urlset>\n`;
+ files["rss.xml"]=`<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Pixel Archive</title><link>${base}</link><description>레트로 게임 리뷰 및 역사</description><language>ko</language><atom:link href="${base}rss.xml" rel="self" type="application/rss+xml"/>${posts.map(p=>`<item><title>${esc(p.title)}</title><link>${url(p)}</link><guid isPermaLink="true">${url(p)}</guid><description>${esc(p.summary||"")}</description>${/^\d{4}-\d{2}-\d{2}$/.test(p.date)?`<pubDate>${new Date(p.date+"T00:00:00Z").toUTCString()}</pubDate>`:""}</item>`).join("")}</channel></rss>`;
+ return files;
+}
+const fs=require('node:fs'),path=require('node:path');const root=path.resolve(__dirname,'..');const index=fs.readFileSync(path.join(root,'index.html'),'utf8');const data=JSON.parse(fs.readFileSync(path.join(root,'posts/posts.json'),'utf8'));const files=generateSEO(index,data);for(const [name,content] of Object.entries(files)){const dest=path.join(root,name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,content)}console.log('Generated '+Object.keys(files).length+' SEO files.');
