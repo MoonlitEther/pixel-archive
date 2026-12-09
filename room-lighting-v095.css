@@ -1,0 +1,166 @@
+/* v0.93 — room lighting: bloom on every photographed light, CRT spill that follows the screen, dust.
+   Three layers sit between the room photograph and the live CRT:
+     .room-light  fixed bloom, screen-blended as one cached group (no animation inside it)
+     .room-motion only the breathing lights and the dust, each blended on its own so a moving
+                  particle never forces the whole room to re-composite
+     .room-dim    the darkening when the television is switched off
+   The CRT paints above all of them (z-index:2), so the glow shows on the wall, shelves,
+   furniture and floor and never washes out the picture itself. */
+
+.rl-root{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.room-light{mix-blend-mode:screen;--sg:168 200 226;--sga:.55;--spr:80px;--spr2:200px}
+.room-motion .rl-l,.room-motion .rl-bar,.room-motion .rl-dust i{mix-blend-mode:screen}
+.room-dim{background:#03060a;opacity:0;transition:opacity .85s ease-out}
+.room-dim.is-off{opacity:.16}
+/* the live screen stays crisp above the light */
+#app>.arcade-entrance .cabinet.room-art .crt-display{position:absolute;z-index:2}
+
+.rl-stage{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
+
+/* one light source: a hot core with a long, faint tail */
+.rl-l{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--c)/var(--a)) 0%,rgb(var(--c)/calc(var(--a)*.88)) 13%,
+    rgb(var(--c)/calc(var(--a)*.4)) 31%,rgb(var(--c)/calc(var(--a)*.13)) 55%,
+    rgb(var(--c)/calc(var(--a)*.035)) 78%,transparent 100%)}
+/* a glowing strip (shelf LED, neon tube, console LED) */
+.rl-bar{position:absolute;transform:translate(-50%,-50%);border-radius:999px;filter:blur(5px);
+  background:linear-gradient(90deg,transparent 0%,rgb(var(--c)/calc(var(--a)*.45)) 9%,
+    rgb(var(--c)/var(--a)) 24%,rgb(var(--c)/calc(var(--a)*.9)) 50%,rgb(var(--c)/var(--a)) 76%,
+    rgb(var(--c)/calc(var(--a)*.45)) 91%,transparent 100%)}
+.rl-bar.vert{background:linear-gradient(180deg,transparent 0%,rgb(var(--c)/calc(var(--a)*.45)) 9%,
+  rgb(var(--c)/var(--a)) 24%,rgb(var(--c)/calc(var(--a)*.9)) 50%,rgb(var(--c)/var(--a)) 76%,
+  rgb(var(--c)/calc(var(--a)*.45)) 91%,transparent 100%)}
+
+/* ---- CRT spill: color follows the picture, geometry set by script ---- */
+.rl-screen{position:absolute;border-radius:7%/10%;
+  box-shadow:0 0 var(--spr) calc(var(--spr)*.24) rgb(var(--sg)/calc(var(--sga)*.44)),
+             0 0 var(--spr2) calc(var(--spr2)*.2) rgb(var(--sg)/calc(var(--sga)*.34)),
+             0 0 calc(var(--spr2)*1.7) calc(var(--spr2)*.3) rgb(var(--sg)/calc(var(--sga)*.1))}
+.rl-swall{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--sg)/calc(var(--sga)*.13)) 0%,
+    rgb(var(--sg)/calc(var(--sga)*.055)) 45%,transparent 100%)}
+.rl-sfloor{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--sg)/calc(var(--sga)*.17)) 0%,
+    rgb(var(--sg)/calc(var(--sga)*.06)) 48%,transparent 100%)}
+.rl-flash{position:absolute;transform:translate(-50%,-50%);border-radius:50%;opacity:0;
+  background:radial-gradient(closest-side,rgb(var(--sg)/.7) 0%,rgb(var(--sg)/.2) 40%,transparent 100%)}
+.room-light.rl-ignite .rl-flash{animation:rlFlash .62s ease-out both}
+
+/* ---- dust drifting inside the light ---- */
+.rl-dust{position:absolute;inset:0}
+.rl-dust i{position:absolute;width:3px;height:3px;border-radius:50%;background:rgb(255 240 214/.62);
+  box-shadow:0 0 5px rgb(255 224 180/.4);opacity:0;animation:rlDust var(--d,30s) linear infinite;
+  animation-delay:var(--dl,0s);will-change:transform,opacity}
+
+@keyframes rlDust{
+  0%{transform:translate3d(0,6px,0);opacity:0}
+  12%{opacity:var(--o,.45)}
+  50%{transform:translate3d(var(--dx,8px),-10px,0);opacity:calc(var(--o,.45)*.7)}
+  88%{opacity:calc(var(--o,.45)*.45)}
+  100%{transform:translate3d(calc(var(--dx,8px)*1.6),-24px,0);opacity:0}}
+@keyframes rlFlash{0%{opacity:.8}55%{opacity:.25}100%{opacity:0}}
+
+/* slow filament breathing, barely there */
+.room-motion .rl-neon,.room-motion .rl-neon-bar,.room-motion .rl-tube-l1,.room-motion .rl-tube-r1,
+.room-motion .rl-globe,.room-motion .rl-lantern{transition:opacity .1s linear}
+/* the neon's tiny wobble: a brief dip now and then, never a running animation */
+.room-motion.rl-jitter .rl-neon,.room-motion.rl-jitter .rl-neon-bar,
+.room-motion.rl-jitter .rl-tube-l1,.room-motion.rl-jitter .rl-tube-r1{opacity:.85}
+
+@keyframes rlFlicker{
+  0%,100%{opacity:1}
+  11%{opacity:.97}
+  23%{opacity:1}
+  38%{opacity:.955}
+  52%{opacity:.99}
+  67%{opacity:.975}
+  84%{opacity:1}}
+
+/* ================= landscape room (1439×810 photograph) ================= */
+.rl-root .rl-lantern{left:17.4%;top:84%;width:26%;height:30%;--c:255 206 158;--a:.95;animation:rlFlicker 7.4s ease-in-out infinite}
+.rl-root .rl-lantern-pool{left:17%;top:92.6%;width:26%;height:8%;--c:255 198 150;--a:.5}
+.rl-root .rl-lantern-wash{left:14%;top:78%;width:32%;height:30%;--c:255 190 140;--a:.07}
+.rl-root .rl-globe{left:93.4%;top:70%;width:21%;height:25%;--c:255 202 166;--a:.9;animation:rlFlicker 9.2s ease-in-out infinite;animation-delay:-3.4s}
+.rl-root .rl-globe-pool{left:93.6%;top:88.6%;width:20%;height:8%;--c:255 196 158;--a:.42}
+.rl-root .rl-neon{left:51%;top:6.2%;width:40%;height:13%;--c:132 230 255;--a:.4}
+.rl-root .rl-neon-wash{left:51%;top:12%;width:52%;height:26%;--c:110 210 255;--a:.06}
+.rl-root .rl-neon-bar{left:50.6%;top:5.2%;width:28%;height:2.2%;--c:158 238 255;--a:.9}
+.rl-root .rl-neon-beam{left:51%;top:22%;width:34%;height:30%;--c:120 210 255;--a:.04}
+.rl-root .rl-shelf-l1,.rl-root .rl-shelf-l2,.rl-root .rl-shelf-l3,
+.rl-root .rl-shelf-r1,.rl-root .rl-shelf-r2,.rl-root .rl-shelf-r3{width:18.5%;height:2%;--c:255 176 96;--a:.78}
+.rl-root .rl-shelf-l1{left:20.2%;top:13.3%}
+.rl-root .rl-shelf-l2{left:20.2%;top:31.7%}
+.rl-root .rl-shelf-l3{left:20.2%;top:45.4%}
+.rl-root .rl-shelf-r1{left:82.4%;top:13.3%}
+.rl-root .rl-shelf-r2{left:82.4%;top:31.7%}
+.rl-root .rl-shelf-r3{left:82.4%;top:45.4%}
+.rl-root .rl-shelfwash-l1,.rl-root .rl-shelfwash-l2,.rl-root .rl-shelfwash-l3,
+.rl-root .rl-shelfwash-r1,.rl-root .rl-shelfwash-r2,.rl-root .rl-shelfwash-r3{width:23%;height:13%;--c:255 168 88;--a:.055}
+.rl-root .rl-shelfwash-l1{left:20%;top:19%}
+.rl-root .rl-shelfwash-l2{left:20%;top:37%}
+.rl-root .rl-shelfwash-l3{left:20%;top:50%}
+.rl-root .rl-shelfwash-r1{left:82%;top:19%}
+.rl-root .rl-shelfwash-r2{left:82%;top:37%}
+.rl-root .rl-shelfwash-r3{left:82%;top:50%}
+.rl-root .rl-console{left:53%;top:64.6%;width:62%;height:2.2%;--c:96 188 255;--a:.62}
+.rl-root .rl-console-wash{left:53%;top:68.5%;width:64%;height:10%;--c:80 170 255;--a:.065}
+.rl-root .rl-tube-l1{left:1.6%;top:13%;width:5%;height:20%;--c:150 120 255;--a:.45}
+.rl-root .rl-tube-l2{left:1.2%;top:38%;width:4%;height:16%;--c:120 130 255;--a:.34}
+.rl-root .rl-tube-r1{left:97.4%;top:11%;width:6%;height:26%;--c:255 112 206;--a:.42}
+.rl-root .rl-tube-r2{left:99.2%;top:42%;width:4%;height:18%;--c:92 220 255;--a:.34}
+.rl-root .rl-swall{left:51%;top:26%;width:44%;height:28%}
+.rl-root .rl-sfloor{left:51%;top:72%;width:52%;height:14%}
+.rl-root .rl-flash{left:51.4%;top:37.3%;width:32%;height:40%}
+
+/* ================= portrait room (1024×1536 photograph) ================= */
+.rl-root.is-portrait .rl-lantern{left:10%;top:63.6%;width:19%;height:12%;--c:255 208 132;--a:.95}
+.rl-root.is-portrait .rl-lantern-pool{left:10%;top:70.4%;width:19%;height:7%;--c:255 200 120;--a:.45}
+.rl-root.is-portrait .rl-lantern-wash{left:8%;top:61%;width:24%;height:15%;--c:255 190 130;--a:.08}
+.rl-root.is-portrait .rl-globe{left:87.6%;top:70.8%;width:13%;height:7%;--c:98 208 255;--a:.85;animation:rlFlicker 8.6s ease-in-out infinite;animation-delay:-2.2s}
+.rl-root.is-portrait .rl-globe-pool{left:87.6%;top:74%;width:13%;height:4%;--c:90 200 255;--a:.3}
+.rl-root.is-portrait .rl-neon{left:50%;top:15%;width:60%;height:13%;--c:132 226 255;--a:.42}
+.rl-root.is-portrait .rl-neon-wash{left:50%;top:21%;width:70%;height:22%;--c:110 205 255;--a:.065}
+.rl-root.is-portrait .rl-neon-bar{left:50%;top:11.9%;width:56%;height:1.3%;--c:158 236 255;--a:.85}
+.rl-root.is-portrait .rl-neon-beam{left:50%;top:34%;width:48%;height:32%;--c:120 205 255;--a:.04}
+.rl-root.is-portrait .rl-shelf-l1,.rl-root.is-portrait .rl-shelf-l2,.rl-root.is-portrait .rl-shelf-l3,
+.rl-root.is-portrait .rl-shelf-r1,.rl-root.is-portrait .rl-shelf-r2,.rl-root.is-portrait .rl-shelf-r3{width:16%;height:1.2%;--c:255 178 100;--a:.7}
+.rl-root.is-portrait .rl-shelf-l1{left:9.5%;top:25.6%}
+.rl-root.is-portrait .rl-shelf-l2{left:9.5%;top:34.6%}
+.rl-root.is-portrait .rl-shelf-l3{left:9.5%;top:45.6%}
+.rl-root.is-portrait .rl-shelf-r1{left:89.6%;top:25.5%}
+.rl-root.is-portrait .rl-shelf-r2{left:89.6%;top:44.7%}
+.rl-root.is-portrait .rl-shelf-r3{left:89.6%;top:58.5%}
+.rl-root.is-portrait .rl-shelfwash-l1,.rl-root.is-portrait .rl-shelfwash-l2,.rl-root.is-portrait .rl-shelfwash-l3,
+.rl-root.is-portrait .rl-shelfwash-r1,.rl-root.is-portrait .rl-shelfwash-r2,.rl-root.is-portrait .rl-shelfwash-r3{width:20%;height:8%;--c:255 172 92;--a:.07}
+.rl-root.is-portrait .rl-shelfwash-l1{left:9%;top:29%}
+.rl-root.is-portrait .rl-shelfwash-l2{left:9%;top:38%}
+.rl-root.is-portrait .rl-shelfwash-l3{left:9%;top:49%}
+.rl-root.is-portrait .rl-shelfwash-r1{left:89%;top:29%}
+.rl-root.is-portrait .rl-shelfwash-r2{left:89%;top:48%}
+.rl-root.is-portrait .rl-shelfwash-r3{left:89%;top:62%}
+.rl-root.is-portrait .rl-console{left:50.5%;top:62.9%;width:58%;height:1.3%;--c:255 180 96;--a:.72}
+.rl-root.is-portrait .rl-console-wash{left:50.5%;top:65.8%;width:58%;height:6%;--c:255 168 90;--a:.08}
+.rl-root.is-portrait .rl-tube-l1{left:3%;top:20%;width:8%;height:17%;--c:70 130 255;--a:.3}
+.rl-root.is-portrait .rl-tube-l2{left:90%;top:8%;width:6%;height:9%;--c:255 200 140;--a:.3}
+.rl-root.is-portrait .rl-tube-r1{left:96%;top:26%;width:5%;height:13%;--c:255 120 200;--a:.32}
+.rl-root.is-portrait .rl-tube-r2{left:1.5%;top:60%;width:4%;height:11%;--c:80 200 255;--a:.22}
+.rl-root.is-portrait .rl-swall{left:50%;top:34%;width:52%;height:18%}
+.rl-root.is-portrait .rl-sfloor{left:50%;top:60%;width:56%;height:11%}
+.rl-root.is-portrait .rl-flash{left:50.2%;top:42.6%;width:50%;height:26%}
+
+/* quiet the whole layer on small screens so phones stay smooth */
+@media(max-width:900px){
+  .rl-root .rl-lantern-wash,.rl-root .rl-neon-wash,.rl-root .rl-neon-beam,
+  .rl-root .rl-shelfwash-l1,.rl-root .rl-shelfwash-l2,.rl-root .rl-shelfwash-l3,
+  .rl-root .rl-shelfwash-r1,.rl-root .rl-shelfwash-r2,.rl-root .rl-shelfwash-r3,
+  .rl-root .rl-console-wash{opacity:.6}
+  .room-light{--spr:56px;--spr2:130px}
+  .rl-dust i{width:2px;height:2px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .rl-root .rl-l,.rl-root .rl-bar{animation:none!important}
+  .rl-root .rl-dust{display:none}
+  .room-light.rl-ignite .rl-flash{animation:none}
+  .room-dim{transition:none}
+}
