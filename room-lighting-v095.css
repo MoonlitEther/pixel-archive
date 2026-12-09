@@ -1,4 +1,4 @@
-/* v0.93 — room lighting: bloom on every photographed light, CRT spill that follows the screen, dust.
+/* v0.95 — room lighting: bloom on every photographed light, CRT spill that follows the screen, dust.
    Three layers sit between the room photograph and the live CRT:
      .room-light  fixed bloom, screen-blended as one cached group (no animation inside it)
      .room-motion only the breathing lights and the dust, each blended on its own so a moving
