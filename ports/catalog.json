@@ -1,5 +1,150 @@
 {
   "version": 1,
   "updated": "2026-12-10",
-  "entries": []
+  "entries": [
+    {
+      "id": "devilutionx-diablo",
+      "title": "디아블로 — DevilutionX",
+      "type": "native",
+      "status": "unverified",
+      "platform": "PC → Android",
+      "version": "공식 릴리즈 참조",
+      "updated": "2026-12-10",
+      "language": "한국어 실기기 미검증",
+      "summary": "1996년 디아블로와 Hellfire를 현대 운영체제에서 실행할 수 있게 하는 오픈소스 엔진 포팅.",
+      "reports": [],
+      "steps": [
+        "프로젝트의 공식 Android 배포판을 설치한다.",
+        "정식 보유한 Diablo CD 또는 GOG 설치본에서 DIABDAT.MPQ를 준비한다.",
+        "공식 설치 문서에 따라 Android/data/org.diasurgical.devilutionx/files에 MPQ 데이터를 배치하거나 문서에 명시된 가져오기 방법을 사용한다.",
+        "게임을 실행하고 데이터 인식 및 조작을 확인한다."
+      ],
+      "issues": [
+        "전체 게임을 실행하려면 원본 데이터가 필요하다.",
+        "Android 저장소 접근 제한에 따라 데이터 배치 방법이 달라질 수 있다.",
+        "기기별 FPS 및 한국어 지원은 실기기 검증 전이다."
+      ],
+      "links": [
+        {
+          "label": "공식 프로젝트",
+          "url": "https://github.com/diasurgical/devilutionx"
+        },
+        {
+          "label": "공식 릴리즈",
+          "url": "https://github.com/diasurgical/DevilutionX/releases"
+        },
+        {
+          "label": "공식 설치 문서",
+          "url": "https://github.com/diasurgical/devilutionX/blob/master/docs/installing.md"
+        }
+      ]
+    },
+    {
+      "id": "ship-harkinian-android",
+      "title": "젤다의 전설 시간의 오카리나 — Ship of Harkinian",
+      "type": "native",
+      "status": "unverified",
+      "platform": "Nintendo 64 → Android",
+      "version": "Android 포크 릴리즈 참조",
+      "updated": "2026-12-10",
+      "summary": "시간의 오카리나 소스 포팅을 기반으로 한 커뮤니티 Android 이식판. 원본 프로젝트와 모바일 포크를 구별해야 한다.",
+      "reports": [],
+      "steps": [
+        "Waterdish Android 포크의 설치 문서 및 릴리즈를 확인한다.",
+        "지원되는 정식 보유 게임 데이터의 종류와 버전을 확인한다.",
+        "포크 문서에 따라 APK 설치와 데이터 준비를 진행한다.",
+        "앱 실행 후 데이터 인식, 화면 표시, 터치 또는 패드 조작을 확인한다."
+      ],
+      "issues": [
+        "닌텐도 공식 모바일 게임이 아니다.",
+        "원본 게임 데이터가 필요하며 모든 기기에서의 실행을 보장하지 않는다.",
+        "모바일 포크의 지원 버전과 알려진 문제를 릴리즈 및 이슈 페이지에서 확인해야 한다."
+      ],
+      "links": [
+        {
+          "label": "Android 포크 및 설치 문서",
+          "url": "https://github.com/Waterdish/Shipwright-Android"
+        },
+        {
+          "label": "Android 릴리즈",
+          "url": "https://github.com/Waterdish/Shipwright-Android/releases"
+        },
+        {
+          "label": "알려진 문제",
+          "url": "https://github.com/Waterdish/Shipwright-Android/issues"
+        }
+      ]
+    },
+    {
+      "id": "openrct2",
+      "title": "롤러코스터 타이쿤 2 — OpenRCT2",
+      "type": "native",
+      "status": "unverified",
+      "platform": "PC → Android",
+      "version": "v0.5.8 Android APK 공개 확인",
+      "updated": "2026-12-10",
+      "summary": "롤러코스터 타이쿤 2의 오픈소스 재구현 프로젝트. Android 배포판은 별도의 수동 데이터 설정이 필요하다.",
+      "reports": [],
+      "steps": [
+        "공식 릴리즈에서 Android APK를 선택한다.",
+        "정식 보유한 롤러코스터 타이쿤 2의 데이터를 준비한다.",
+        "공식 Android 설치 문서에 따라 데이터 경로와 필요한 추가 설정을 적용한다.",
+        "공원 불러오기와 모바일 조작을 확인한다."
+      ],
+      "issues": [
+        "APK만으로 전체 게임을 실행할 수 없다.",
+        "Android 지원은 실험적이며 모바일 조작 편의성과 성능은 기기별 검수가 필요하다."
+      ],
+      "links": [
+        {
+          "label": "공식 릴리즈",
+          "url": "https://github.com/OpenRCT2/OpenRCT2/releases"
+        },
+        {
+          "label": "Android 설치 문서",
+          "url": "https://docs.openrct2.io/en/latest/installing/installing-on-android.html"
+        },
+        {
+          "label": "공식 배포 페이지",
+          "url": "https://openrct2.io/download/release"
+        }
+      ]
+    },
+    {
+      "id": "scummvm-android",
+      "title": "ScummVM — 고전 어드벤처 게임 실행",
+      "type": "compatibility",
+      "status": "unverified",
+      "platform": "PC 등 → Android",
+      "version": "공식 다운로드 참조",
+      "updated": "2026-12-10",
+      "summary": "지원되는 고전 어드벤처 게임의 엔진을 재구현한 실행 환경. 일반 PC 에뮬레이터가 아니며 게임별 호환성을 확인해야 한다.",
+      "reports": [],
+      "steps": [
+        "Google Play 또는 공식 다운로드에서 Android 앱을 설치한다.",
+        "호환 목록에서 보유한 게임의 지원 여부를 확인한다.",
+        "필요한 원본 데이터 파일을 별도 폴더에 준비한다.",
+        "Add Game 메뉴에서 폴더를 선택하고 Android 파일 접근 권한을 허용한 뒤 게임을 실행한다."
+      ],
+      "issues": [
+        "모든 PC 게임을 실행할 수 있는 것은 아니다.",
+        "Android 파일 접근 제한 때문에 폴더 재등록이 필요할 수 있다.",
+        "게임별 필요한 데이터와 한국어 지원 여부가 다르다."
+      ],
+      "links": [
+        {
+          "label": "공식 Android 문서",
+          "url": "https://docs.scummvm.org/en/latest/other_platforms/android.html"
+        },
+        {
+          "label": "공식 다운로드",
+          "url": "https://www.scummvm.org/downloads/"
+        },
+        {
+          "label": "게임 호환 목록",
+          "url": "https://www.scummvm.org/compatibility/"
+        }
+      ]
+    }
+  ]
 }
