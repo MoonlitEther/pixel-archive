@@ -364,9 +364,9 @@
         },
         {
           "type": "image",
-          "src": "https://www.nintendo.com/kr/zelda/notes/assets/img/ocarina/movie_thumbnail_feature_1.webp",
-          "alt": "ZELDA NOTES의 카카리코 마을 지도",
-          "caption": "ZELDA NOTES의 카카리코 마을 지도. 발견하지 못한 스탈튤라 위치가 아이콘으로 표시된다 (제공: Nintendo)"
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/ZeldaNotes_scrn",
+          "alt": "ZELDA NOTES의 기능 목록 화면",
+          "caption": "ZELDA NOTES의 메뉴. 지도, 소문 퀘스트, 만마전, 오늘의 기록, 플레이 데이터, 포토 스튜디오, 시간의 궤적, 오카리나 연주, 퀴즈가 한 화면에 모여 있다 (제공: Nintendo)"
         },
         {
           "type": "p",
@@ -375,12 +375,6 @@
         {
           "type": "p",
           "text": "플레이 기록에는 칭호가 붙고, 전 세계 플레이어와 비교할 수 있다. 오카리나 연주는 터치스크린으로 직접 부를 수 있고, 가이드에 맞춰 연주하거나 자동 연주를 들을 수도 있다. 만든 악보는 QR 코드로 만들어 공유할 수 있다. 퀴즈는 2,000문제가 넘는다. 하루에 한 번 도전할 수 있고, 게임에서 모은 루피를 쓰면 횟수를 늘릴 수 있다."
-        },
-        {
-          "type": "image",
-          "src": "https://www.nintendo.com/kr/zelda/notes/assets/img/ocarina/movie_thumbnail_feature_5.webp",
-          "alt": "ZELDA NOTES의 마이 프로필과 칭호",
-          "caption": "ZELDA NOTES의 마이 프로필. 몬스터 킬러, 강철 다리, 절약가 같은 칭호가 배지로 쌓인다 (제공: Nintendo)"
         },
         {
           "type": "h2",
