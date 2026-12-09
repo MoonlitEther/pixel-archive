@@ -3,6 +3,505 @@
   "updated": "2026-12-09",
   "posts": [
     {
+      "id": "oot-switch2-2026",
+      "kicker": "40TH ANNIVERSARY SPECIAL / 13",
+      "game": "oot-switch2",
+      "title": "젤다의 전설 시간의 오카리나: 28년 만에 다시, 하이랄의 아침",
+      "subtitle": "2026년 11월 5일 발매 · Nintendo Switch 2 독점 풀 리메이크 — 1998년의 기억과 2026년의 귀환이 겹치는 자리",
+      "date": "2026-12-09",
+      "released": "2026-11-05",
+      "platform": "Switch 2",
+      "genre": "액션 어드벤처",
+      "year": "2026",
+      "readingTime": "약 20분",
+      "theme": "green",
+      "summary": "28년 만의 풀 리메이크. 코키리 숲의 아침부터 마스터 소드, 150곡의 오케스트라, 마이크로 부는 오카리나, 만마전과 ZELDA NOTES까지. 2026년 11월 5일 발매된 스위치 2판을 한 편의 특집으로 읽는다.",
+      "tags": [
+        "닌텐도 스위치 2",
+        "Switch 2",
+        "젤다의 전설",
+        "시간의 오카리나",
+        "리메이크",
+        "40주년",
+        "닌텐도",
+        "하이랄",
+        "링크",
+        "2026"
+      ],
+      "blocks": [
+        {
+          "type": "lead",
+          "text": "2026년 11월 5일, 하이랄에 다시 아침이 왔다. 1998년 11월 21일 닌텐도 64 카트리지로 처음 문을 열었던 그 아침이, 28년 만에 완전히 새로 지은 풍경 위에서 다시 밝은 것이다. 카트리지를 뽑았다 꽂으며 숲을 떠나던 소년은 이제 화면 밖에서 마흔을 바라보는 어른이 됐지만, 코키리 숲 입구에 서면 이상하게도 그 겨울이 먼저 떠오른다. 이번 리메이크는 그 기억을 복원하는 작업이면서, 동시에 그 기억을 한 번도 가져본 적 없는 사람에게 같은 문을 열어주는 작업이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/c_fill,w_1600,f_jpg,q_auto/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/zd_lead",
+          "alt": "코키리 숲에 선 링크와 젤다의 전설 시간의 오카리나 로고",
+          "caption": "커버. 코키리 숲의 길에 선 링크와 로고. 1998년의 표지가 2026년의 해상도로 다시 인쇄된 셈이다 (제공: Nintendo)",
+          "size": "cover"
+        },
+        {
+          "type": "h2",
+          "text": "01 — 1998년 11월 21일, 그날의 하이랄"
+        },
+        {
+          "type": "p",
+          "text": "원작 《젤다의 전설 시간의 오카리나》는 1998년 11월 21일 일본에서, 11월 23일 북미에서, 12월 11일 유럽에서 나왔다. 당시로서는 드문 본격 3D 액션 어드벤처였고, 적을 향해 시선을 고정하는 「주목」과 오카리나 멜로디로 시간을 넘나드는 구조는 이후 3D 액션 게임의 문법이 됐다. 숲의 소년이 7년의 시간을 건너 어른이 되어 돌아온다는 이야기 자체가, 그때는 게임이 할 수 있는 일의 목록을 다시 쓴 사건이었다."
+        },
+        {
+          "type": "p",
+          "text": "메타크리틱 99점은 지금까지도 이 사이트의 역대 최고점으로 남아 있다. 2011년 닌텐도 3DS로 한 번 더 다듬어졌고(94점), 그로부터 15년 뒤인 2026년, 두 번째 리메이크가 닌텐도 스위치 2 독점으로 나왔다. 원작을 만든 사람들과 다른 세대의 개발진이, 원작을 기억하는 사람과 기억하지 못하는 사람이 같은 문 앞에 서게 된 것이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_08",
+          "alt": "낙엽이 흩날리는 코키리 숲, 데크나무 앞의 링크",
+          "caption": "코키리의 숲, 데크나무 앞에 선 링크. 낙엽과 빛무리가 화면을 가로지른다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "02 — 두 번의 발표, 다섯 달"
+        },
+        {
+          "type": "p",
+          "text": "처음 공개는 2026년 6월 9일(한국 시간 10일 자정) 닌텐도 다이렉트의 마지막 순서였다. 태피스트리에 수놓인 세계 설명, 침대에 누운 소년, 그리고 로고. 게임플레이는 한 프레임도 없었고 「2026년」이라는 연도만 남았다. 그 짧은 영상 하나로 커뮤니티가 뒤집혔다는 건, 그만큼 이 게임이 오래된 숙제였다는 뜻이기도 하다."
+        },
+        {
+          "type": "p",
+          "text": "세 달 뒤인 9월 8일, 젤다의 전설 40주년 다이렉트에서 아오누마 에이지 프로듀서가 직접 플레이 화면을 보여주며 11월 5일 발매를 확정했다. 첫 게임플레이가 공개된 순간, 화면에는 늘 보던 하이랄이 있었는데도 사람들이 먼저 반응한 것은 발소리와 바람 소리였다. 그게 이 리메이크의 성격을 잘 말해준다. 바뀐 것은 겉이 아니라, 겉을 통과해 들어오는 감각이다."
+        },
+        {
+          "type": "quote",
+          "text": "겉모습은 바뀌어도, 체험은 바뀌지 않는다.",
+          "cite": "닌텐도 「개발자에게 물어보았습니다」 Vol.24, 혹 와위 응 감독 (번역)"
+        },
+        {
+          "type": "p",
+          "text": "개발진은 이 한 문장을 기준으로 삼았다고 한다. 바꿀 것과 바꾸지 않을 것을 먼저 정하고, 원작의 구조와 리듬은 그대로 두되 표현과 손맛만 오늘의 기술로 다시 짓는 방식. 그래서 이 작품은 「새 게임」이라기보다 「같은 게임을 아주 다른 해상도로 다시 걷는 일」에 가깝다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/1920x1080_movie",
+          "alt": "젤다의 전설 40주년 로고",
+          "caption": "40주년 다이렉트에서 공개된 로고. 트라이포스와 40년의 세월이 한 화면에 겹친다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "03 — 값과 구성"
+        },
+        {
+          "type": "p",
+          "text": "국내에는 같은 날 정식 발매됐다. 다운로드 버전 79,800원, 패키지 버전 88,000원. 패키지가 8,200원 비싼데, 실물을 원하는 사람에게는 그 차액이 상자와 카트리지, 그리고 서가에 꽂히는 무게의 값인 셈이다. 북미 기준으로는 다운로드 59.99달러, 패키지 69.99달러다. 한국어를 포함한 17개 언어를 지원하고, 본체 1대에서 1명이 플레이한다."
+        },
+        {
+          "type": "facts",
+          "items": [
+            [
+              "발매",
+              "2026년 11월 5일 (Nintendo Switch 2 독점)"
+            ],
+            [
+              "개발·배급",
+              "Nintendo"
+            ],
+            [
+              "장르",
+              "액션 어드벤처 (1인 플레이)"
+            ],
+            [
+              "국내 가격",
+              "다운로드 79,800원 / 패키지 88,000원"
+            ],
+            [
+              "해외 가격",
+              "북미 다운로드 59.99달러 / 패키지 69.99달러"
+            ],
+            [
+              "용량",
+              "24.9GB"
+            ],
+            [
+              "언어",
+              "한국어 포함 17개 언어"
+            ],
+            [
+              "등급",
+              "ESRB E10+ (Animated Blood, Fantasy Violence)"
+            ],
+            [
+              "대응 기능",
+              "amiibo, 서라운드(리니어 PCM), HDR·VRR 출력"
+            ]
+          ]
+        },
+        {
+          "type": "p",
+          "text": "패키지 초회 생산분에 적용되는 질감 있는 포일 커버는 북미판 이야기다. 국내 패키지에는 해당 사양이 적용되지 않는다고 유통사가 안내했다. 국내 조기 구입 특전은 판매처마다 달랐고, 한국닌텐도는 특전이 한정 수량이라 조기에 소진될 수 있다고 밝혔다. 사진의 표지처럼 천 같은 결이 살아 있는 인쇄는, 적어도 이번에는 바다 건너의 이야기다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/c_fill,w_1600,f_jpg,q_auto/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/1920x1080_NS2_special_transparent",
+          "alt": "질감 있는 포일 커버가 적용된 패키지",
+          "caption": "질감 있는 포일 커버가 적용된 북미 초회 생산분 패키지. 표면에 직조 같은 결이 살아 있다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "04 — 풍경을 다시 짓는다"
+        },
+        {
+          "type": "p",
+          "text": "가장 먼저 눈에 들어오는 것은 텍스처다. 돌의 결, 옷감의 짜임, 흙먼지가 앉은 나무 껍질까지 다시 그렸다. 로딩은 짧아졌고 프레임은 훨씬 부드러워졌으며, 지역을 넘어갈 때의 끊김도 줄었다. 개발진은 「정말로 존재할 것 같은 촘촘한 세계」를 목표로 삼았다고 말한다. 사진 같은 사실주의가 아니라, 손으로 만질 수 있을 것 같은 밀도다."
+        },
+        {
+          "type": "p",
+          "text": "아트 디렉션의 키워드는 「인형극 같은 느낌」과 「특촬 영화의 아날로그 감각」이었다고 한다. 실제를 그대로 복제하지 않으면서도 캐릭터가 그 세계에 자연스럽게 놓이도록, 색과 재질의 균형을 오래 잡았다는 이야기다. 그래서 하이랄은 밝은데도 어딘가 그늘이 있고, 사람들은 컬러풀한데도 배경에서 떠 보이지 않는다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/hyrule/field_movie_thumb_03.webp",
+          "alt": "폭포가 흐르는 조라의 마을",
+          "caption": "물가의 마을, 조라의 영역. 폭포와 물안개가 화면 전체를 채운다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "무대는 그대로다. 코키리의 숲, 데스마운틴의 고론 시티, 조라 강, 겔드 요새, 하이랄 성의 시가지, 카카리코 마을. 지역과 지역 사이에 맵 전환을 남긴 것도 의도다. 끝없이 이어진 오픈 월드가 아니라, 새 지역에 들어서는 순간의 설렘을 원작처럼 느끼게 하려는 선택이었다고 한다."
+        },
+        {
+          "type": "h2",
+          "text": "05 — 달리고, 뛰고, 돌아본다"
+        },
+        {
+          "type": "p",
+          "text": "이번작에서 손맛이 가장 크게 달라진 지점은 이동이다. 버튼으로 점프하고 달릴 수 있게 됐고, 오른쪽 스틱으로 카메라를 자유롭게 돌릴 수 있다. 활과 훅샷 조준은 버튼과 모션 컨트롤 중에서 골라 쓸 수 있다. 원작에서 절벽 끝에서 저도 모르게 뛰어내리던 그 유명한 자동 점프는 사라졌다. 대신 점프가 내 손에 들어왔고, 그 대가로 몇 개의 옛 꼼수도 함께 사라졌다."
+        },
+        {
+          "type": "p",
+          "text": "편의도 손봤다. 물병을 다섯 개까지 들 수 있게 됐고, 대화가 끝없이 반복되던 구간도 정리됐다. 다만 이런 변화가 「너무 친절해졌다」는 지적도 있다. 오래 플레이한 사람일수록 난이도와 퍼즐의 밀도가 가벼워졌다고 느낄 수 있다는 것. 리뷰에서 가장 자주 나온 아쉬움이 바로 이 지점이다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/dungeon/ch_thumb_01.webp",
+          "alt": "동굴 입구를 향해 달리는 링크",
+          "caption": "동굴 입구로 달려가는 링크. 이번작에서는 달리기와 점프가 버튼으로 직접 조작된다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "06 — 이제 모두 말을 한다"
+        },
+        {
+          "type": "p",
+          "text": "컷신에는 풀 보이스가 들어갔고, 대사량도 크게 늘었다. 사리아와 데크나무, 가논돌프, 현자들까지 주요 인물이 목소리를 갖는다. 나비는 여전히 「저기!」를 외치지만, 그 목소리에 얹히는 감정의 결이 달라졌다는 평이 많다. 원작에서 글자로만 읽던 장면이, 이번에는 누군가에게 직접 듣는 장면이 됐다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/triforce/zelda_thumb_01.webp",
+          "alt": "성의 정원에 선 어린 젤다",
+          "caption": "어린 젤다. 표정과 눈빛의 결이 원작의 도트보다 훨씬 또렷하다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "가장 인상적인 것은 악당의 목소리다. 가논돌프가 검은 말을 타고 번개 속에서 링크를 내려다보는 장면은, 원작에서는 위협적인 실루엣에 가까웠지만 이번에는 대사와 호흡으로 압박한다. 28년 전에는 상상으로 채워야 했던 침묵이, 이번에는 소리로 채워진 셈이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_07",
+          "alt": "번개 치는 하늘 아래 검은 말을 탄 가논돌프와 링크",
+          "caption": "번개가 갈라진 하늘, 검은 말 위의 가논돌프. 원작에서 실루엣이던 장면이 정면의 대결이 됐다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "07 — 마을에도 밤이 온다"
+        },
+        {
+          "type": "p",
+          "text": "원작에서 시간은 지역을 벗어나면 멈추는 것처럼 느껴졌다. 이번에는 어디에 있든 시간이 계속 흐른다. 마을 안에서도 해가 지고, 가게 문이 닫히고, 사람들이 집으로 돌아간다. 시간대에 따라 만날 수 있는 사람과 일어나는 사건, 이용할 수 있는 가게가 달라진다. 같은 광장이 낮과 밤에 전혀 다른 장소가 되는 것이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_05",
+          "alt": "낮의 하이랄 성 시가지 광장",
+          "caption": "낮의 하이랄 성 시가지. 분수대 앞으로 사람들이 오가고, 저 멀리 성이 보인다 (제공: Nintendo)"
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/hyrule/time_thumb_02.webp",
+          "alt": "밤의 하이랄 성 시가지, 같은 자리",
+          "caption": "같은 자리의 밤. 불빛만 남고 광장은 조용해진다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "1998년에 이 광장을 처음 걸었던 사람은 기억할 것이다. 낮에는 시끄럽고, 밤에는 이상하게 무서운 그 느낌. 이번작은 그 느낌을 없애지 않고, 오히려 시간이 흐르는 속도 자체로 다시 들려준다."
+        },
+        {
+          "type": "h2",
+          "text": "08 — 오카리나를 부는 법"
+        },
+        {
+          "type": "p",
+          "text": "오카리나는 여전히 이 게임의 심장이다. 버튼으로 연주하는 방식은 그대로지만, 이번에는 스위치 2 본체의 내장 마이크에 대고 콧노래를 부르거나 실제 악기를 연주해도 링크가 같은 곡을 연주한다. 배운 멜로디를 떠올리며 허밍을 흥얼거리면, 화면 속 소년이 그 곡을 이어 받는 식이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_16",
+          "alt": "오카리나로 젤다의 자장가를 연주하는 링크",
+          "caption": "젤다의 자장가를 연주하는 링크. 화면 아래에 Y·A·Y·X·A 음이 찍힌 악보가 함께 뜬다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "멜로디의 효력도 그대로다. 길을 열고, 낮을 밤으로 바꾸고, 때로는 시간을 건너뛴다. 음악이 배경이 아니라 도구라는 이 게임의 설계는 28년이 지나도 낡지 않았다. 이번작의 BGM은 150곡이 넘는다. 풀 오케스트라로 다시 녹음하면서도, 원작의 멜로디가 주던 인상을 지우지 않으려고 원곡의 설계를 다시 분석했다고 한다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/melody/voice_thumb.webp",
+          "alt": "마이크로 오카리나 연주를 입력하는 화면",
+          "caption": "본체 마이크로 연주를 입력하는 화면. 「Practice audio input」으로 소리를 미리 확인할 수 있다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "올해 안에 실제 오카리나도 두 종류 나온다. 직접 부는 연주용 오카리나와, 버튼을 누르면 음과 곡이 나오는 HORI의 전자 오카리나다. 게임 안의 악기가 게임 밖으로 나오는 셈인데, 그렇다고 이 게임이 악기 연주를 강요하지는 않는다. 버튼만으로도 충분히 연주할 수 있고, 마이크는 어디까지나 선택지다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_18",
+          "alt": "연주용 오카리나와 HORI 전자 오카리나",
+          "caption": "연주용 오카리나(왼쪽)와 HORI 전자 오카리나(오른쪽). 후자는 버튼으로 곡을 연주한다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "09 — 소년과 청년, 두 개의 하이랄"
+        },
+        {
+          "type": "p",
+          "text": "시간의 신전에서 마스터 소드를 뽑으면 7년이 지나고, 링크는 어른이 된다. 소년과 청년은 갈 수 있는 길도, 쓸 수 있는 아이템도 다르다. 작은 구멍에 들어가려면 소년이어야 하고, 무거운 망치를 휘두르려면 청년이어야 한다. 진행이 막혔을 때 다른 시대로 돌아가는 것이 이 게임의 핵심 퍼즐 문법이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_15",
+          "alt": "시간의 신전에서 마스터 소드를 들어 올리는 링크",
+          "caption": "시간의 신전, 마스터 소드를 높이 들어 올리는 순간. 여기서 7년이 지난다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "두 시대를 오가는 구조는 그대로지만, 화면은 훨씬 친절해졌다. 던전 지도와 아이템 표시가 읽기 쉬워졌고, HUD의 정보량도 정돈됐다. 원작의 답답함을 추억으로만 남기고, 실제 플레이는 오늘의 눈높이에 맞춘 것이다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/dungeon/age_thumb_01.webp",
+          "alt": "던전 안의 소년 링크와 HUD",
+          "caption": "던전 안의 소년 링크. 하트와 던전 지도, 아이템 표시가 한눈에 들어오도록 정돈됐다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "10 — 던전은 그대로, 손맛은 새로"
+        },
+        {
+          "type": "p",
+          "text": "던전의 장치는 원작 그대로다. 데크의 씨앗으로 먼 곳의 스위치를 맞추고, 부메랑으로 아이템을 가져오고, 나무 막대로 불을 옮기고, 훅샷으로 먼 곳에 걸고, 철화신발을 신고 물속을 걷는다. 환경과 장치는 던전마다 크게 다르고, 소년과 청년의 시대가 바뀌면 같은 공간이 전혀 다른 문제로 변한다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_04",
+          "alt": "숲의 신전에서 팬텀 가논과 싸우는 링크",
+          "caption": "숲의 신전, 팬텀 가논과의 결투. 초록빛 마법이 화면을 가른다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "보스전도 다시 그려졌다. 고마, 킹 도돈고처럼 원작의 상징적인 보스들이 새 모델과 새 연출로 돌아왔고, 전투 중의 타격감과 카메라 움직임이 크게 달라졌다. 다만 일부 리뷰는 던전이 전반적으로 간소해져 성취감이 조금 옅어졌다고 지적했다. IGN은 「단순해진 던전이 성취감을 덜어낸다」는 취지로 10점 만점에 9점을 줬다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/c_scale,w_1600,q_auto/f_auto/dpr_2.0/store/software/switch2/70010000130792/d96d5a7a81993f16b80186798e7b2a13e1f02fc01cb168845a8ad55655d47c3d",
+          "alt": "킹 도돈고와 마주한 링크",
+          "caption": "킹 도돈고. 동굴의 어둠 속에서 입을 크게 벌린 원작의 보스가 그대로 돌아왔다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "11 — 시간의 궤적"
+        },
+        {
+          "type": "p",
+          "text": "새 기능 「시간의 궤적」은 두 가지를 한 번에 한다. 지금까지의 모험을 이야기책처럼 되돌아보게 하고, 다음에 무엇을 목표로 해야 하는지 알려준다. 모험을 진행할수록 거대한 태피스트리에 그림이 한 칸씩 채워지고, 마지막에는 하나의 완성된 그림이 된다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/games/switch2/aa9ja/assets/img/story/prologue_thumb_01.webp",
+          "alt": "데크나무가 수놓인 태피스트리",
+          "caption": "시간의 궤적에 채워지는 태피스트리. 데크나무가 한 폭의 그림으로 수놓여 있다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "개발진은 이 기능을 「원작을 즐긴 세대가 자녀와 이야기할 계기」로 만들었다고 말한다. 아버지가 옛날에 물의 신전에서 몇 번이나 넘어졌는지 이야기하고, 아이는 지금은 그렇게 어렵지 않다고 받아치는 대화. 28년이 지나 같은 게임을 서로 다른 세대가 함께 걷는 그림이 이 기능 안에 들어 있다."
+        },
+        {
+          "type": "h2",
+          "text": "12 — 만마전, 쓰러뜨린 적들이 전시되는 방"
+        },
+        {
+          "type": "p",
+          "text": "만마전은 이번작에서 새로 생긴 장소다. 숲의 신전을 클리어하고 소년과 청년을 오갈 수 있게 되면, 하이랄 곳곳의 침대가 초록빛으로 빛나기 시작한다. 그 침대에서 잠들면 꿈속의 공간, 만마전으로 간다. 안내인은 늘 그렇듯 거대한 부엉이, 케포라 게보라다."
+        },
+        {
+          "type": "p",
+          "text": "이곳에는 지금까지 쓰러뜨린 몬스터들이 석상으로 세워져 있다. 석상을 조사하면 이름과 설명, 서식지, 효과적인 아이템을 알 수 있다. 가장 강한 적의 석상은 바깥쪽에 서 있는데, 조사하면 그 보스와 다시 싸울 수 있다. 여기서 입은 피해는 현실로 돌아가면 사라지고, 쓴 아이템도 그대로 돌아온다. 부담 없이 연습하고 기록을 줄일 수 있는 셈이다."
+        },
+        {
+          "type": "p",
+          "text": "보스들을 모두 쓰러뜨리면 세 개의 시련이 열린다. 정령석의 시련(고마·킹 도돈고·바리네이드), 다섯 현자의 시련(팬텀 가논·볼바기아·모르파·봉고봉고·트윈로바), 그리고 용사의 시련(가논돌프와 가논까지). 기록은 ZELDA NOTES와 연동돼 최고 시간과 칭호, 전 세계 순위로 이어진다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/zelda/notes/assets/img/ocarina/movie_thumbnail_feature_3_1.webp",
+          "alt": "만마전 고마의 기록 화면",
+          "caption": "ZELDA NOTES에 표시된 만마전 기록. 고마의 최고 기록 00:33.23과 브론즈·실버·골드 기준이 보인다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "13 — 주머니 속의 ZELDA NOTES"
+        },
+        {
+          "type": "p",
+          "text": "스위치 앱의 ZELDA NOTES는 이번작에서 훨씬 쓸모 있는 도구가 됐다. 게임과 실시간으로 연동되는 지도를 보면 현재 위치는 물론, 아직 발견하지 못한 보물상자와 황금 스탈튤라까지 표시된다. 스포일러를 막기 위해 숨길 수도 있고, 지역별 달성률을 확인하며 100%를 목표로 삼을 수도 있다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/zelda/notes/assets/img/ocarina/movie_thumbnail_feature_1.webp",
+          "alt": "ZELDA NOTES의 카카리코 마을 지도",
+          "caption": "ZELDA NOTES의 카카리코 마을 지도. 발견하지 못한 스탈튤라 위치가 아이콘으로 표시된다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "소문 퀘스트는 스마트폰에 뜬 사진 한 장을 단서로 게임 안의 같은 장소를 찾는 놀이다. 찾으면 포인트가 쌓이고, 그 포인트로 오카리나 악보를 바꿀 수 있다. 오늘의 기록은 하루 동안의 플레이를 시간 순서대로 되돌아보게 하고, 플레이 도중 자동으로 찍힌 사진과 쓰러뜨린 적의 수 같은 데이터를 함께 보여준다."
+        },
+        {
+          "type": "p",
+          "text": "플레이 기록에는 칭호가 붙고, 전 세계 플레이어와 비교할 수 있다. 오카리나 연주는 터치스크린으로 직접 부를 수 있고, 가이드에 맞춰 연주하거나 자동 연주를 들을 수도 있다. 만든 악보는 QR 코드로 만들어 공유할 수 있다. 퀴즈는 2,000문제가 넘는다. 하루에 한 번 도전할 수 있고, 게임에서 모은 루피를 쓰면 횟수를 늘릴 수 있다."
+        },
+        {
+          "type": "image",
+          "src": "https://www.nintendo.com/kr/zelda/notes/assets/img/ocarina/movie_thumbnail_feature_5.webp",
+          "alt": "ZELDA NOTES의 마이 프로필과 칭호",
+          "caption": "ZELDA NOTES의 마이 프로필. 몬스터 킬러, 강철 다리, 절약가 같은 칭호가 배지로 쌓인다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "14 — 40주년, 본체까지"
+        },
+        {
+          "type": "p",
+          "text": "이번 발매는 소프트웨어 하나로 끝나지 않는다. 2026년은 《젤다의 전설》이 1986년에 시작된 지 40년이 되는 해다. 닌텐도는 소프트웨어보다 일주일 빠른 10월 29일, 트라이포스가 새겨진 특별 디자인의 스위치 2 본체와 주변기기를 먼저 내놨다. 국내 가격은 본체 788,000원, 프로 컨트롤러 139,800원, 휴대용 케이스 41,800원이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/dpr_2.0/ncom/My%20Nintendo%20Store/EN-US/Nintendo%20Switch%202/Hardware/121642-nintendo-switch-2-the-legend-of-zelda-40th-anniversary-edition-lifestyle-1200x675",
+          "alt": "트라이포스가 새겨진 젤다 40주년 에디션 스위치 2",
+          "caption": "트라이포스가 새겨진 40주년 에디션 본체와 독. 짙은 초록 조이콘 2가 함께 온다 (제공: Nintendo)"
+        },
+        {
+          "type": "p",
+          "text": "주의할 점이 하나 있다. 이 본체에는 게임이 들어 있지 않다. 한국닌텐도도 상품 페이지에 그 사실을 따로 적어 두었다. 게임까지 사면 100만 원을 넘는다. 40주년 기념 행사는 게임 밖에서도 이어진다. 내년 1월 도쿄를 시작으로 시카고(2월), 런던(4월), 멜버른(5월)에서 콘서트 투어가 열리고, 실사 영화는 2027년 4월 30일 개봉한다. 레고 세트와 하스브로의 전자 마스터 소드도 2027년 봄에 나온다. 영 링크와 영 젤다 amiibo는 2027년에 출시돼, 태핑하면 복고풍 그래픽의 가면을 얻을 수 있다."
+        },
+        {
+          "type": "h2",
+          "text": "15 — 평론과 숫자"
+        },
+        {
+          "type": "p",
+          "text": "2026년 12월 9일 현재, 메타크리틱 메타스코어는 95점이다. 평론가 145편 중 144편이 긍정, 1편이 혼합이고 부정은 없다. 이용자 점수는 9.1점(4만 727명). 발매 직후인 11월 초에는 평론가 80편 기준 96점으로 2026년 최고 평점작 자리에 올랐고, 이후 리뷰가 쌓이면서 95점으로 내려앉았다. 원작의 99점에는 닿지 못했지만, 3DS판(94점)보다는 높다."
+        },
+        {
+          "type": "p",
+          "text": "패미통은 40점 만점에 37점(9·9·9·10)을 줬다. IGN과 게임스팟은 10점 만점에 9점, 유로게이머와 게임스레이다는 5점 만점에 5점을 줬다. 리뷰들이 공통으로 꼽은 장점은 충실한 재현, 새로 지은 비주얼과 음악, 개선된 조작과 흐름이다. 반대로 「아주 안전한 재해석」, 마스터 퀘스트의 부재, 세이브 파일 하나라는 점은 아쉬움으로 남았다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/c_scale,w_1600,q_auto/f_auto/ncom/My%20Nintendo%20Store/EN-US/Nintendo%20Switch%202/Software/The%20Legend%20of%20Zelda%20Ocarina%20of%20Time/1920x1080_Packshot_EN_1",
+          "alt": "메타크리틱 MUST-PLAY 배지가 붙은 패키지 이미지",
+          "caption": "패키지 이미지에 함께 붙은 메타크리틱 MUST-PLAY와 2026 게임 오브 더 이어 노미네이트 배지 (제공: Nintendo)"
+        },
+        {
+          "type": "quote",
+          "text": "1998년의 마법을 훼손하지 않고, 지금까지 나온 가장 아름다운 게임 중 하나를 다시 만들어냈다. 시대를 초월한 작품이다.",
+          "cite": "GamesRadar+, 2026년 11월 4일 리뷰 (번역)"
+        },
+        {
+          "type": "p",
+          "text": "숫자도 따라왔다. 한국닌텐도는 발매 나흘 만에 전 세계 누적 520만 장을 넘겼다고 밝혔다. 패키지와 다운로드를 합한 수치로, 스위치 2 게임 가운데 출시 후 첫 4일 동안 가장 많이 팔린 기록이다. 9월 말 집계에서 누적 505만 장이던 《동키콩 바난자》를 나흘 만에 넘어선 셈이다."
+        },
+        {
+          "type": "h2",
+          "text": "16 — 지금, 하이랄에서"
+        },
+        {
+          "type": "p",
+          "text": "지금 이 게임을 켜면, 1998년에 처음 숲을 걸었던 사람과 2026년에 처음 숲을 걷는 사람이 같은 길에 선다. 한쪽은 발소리의 음색이 달라진 것을 알아채고, 다른 쪽은 그 발소리가 무엇인지 모른 채 그냥 걷는다. 리메이크가 잘된 작품의 좋은 점은 여기에 있다. 기억을 지우지 않으면서, 기억이 없는 사람에게도 같은 문을 열어준다."
+        },
+        {
+          "type": "p",
+          "text": "말이 늘고, 빛이 늘고, 시간이 흐르고, 손에 점프가 생겼다. 그런데 마지막에 남는 것은 여전히 같은 장면이다. 숲을 떠나던 소년이 말 위에서 한 번 뒤돌아보는 장면, 그리고 그 뒤로 펼쳐진 하이랄의 들판. 28년이 지나도 이 게임이 「그때 그 게임」으로 남는 이유는, 결국 그 들판의 넓이를 지금도 그대로 느끼게 하기 때문이다."
+        },
+        {
+          "type": "image",
+          "src": "https://assets.nintendo.com/image/upload/q_auto/f_auto/c_fill,w_1600/ncom/en_US/articles/2026/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/NS2_TheLegendofZeldaOcarinaofTime_scrn_02",
+          "alt": "데스마운틴을 배경으로 앞발을 든 에포나와 링크",
+          "caption": "데스마운틴을 등진 채 앞발을 든 에포나. 이 들판의 넓이는 28년째 그대로다 (제공: Nintendo)"
+        },
+        {
+          "type": "h2",
+          "text": "아카이브 노트"
+        },
+        {
+          "type": "p",
+          "text": "이 글은 발매 한 달여 뒤인 2026년 12월 9일에 썼다. 닌텐도의 공식 상품 페이지와 40주년 다이렉트 보도자료, 「개발자에게 물어보았습니다」 Vol.24, 한국닌텐도 상품 안내, ZELDA NOTES 안내 페이지, 메타크리틱과 주요 매체 리뷰를 기준으로 했다. 확인되지 않은 소문과 유출, 데이터마이닝은 사실로 쓰지 않았다. 마스터 퀘스트 DLC나 추가 콘텐츠 계획은 발표된 바 없어 본문에 넣지 않았다."
+        }
+      ],
+      "sources": [
+        {
+          "label": "젤다의 전설 시간의 오카리나 — 한국닌텐도 공식",
+          "url": "https://www.nintendo.com/kr/games/switch2/aa9ja/index.html"
+        },
+        {
+          "label": "The Legend of Zelda: Ocarina of Time — Nintendo Store (US)",
+          "url": "https://www.nintendo.com/us/store/products/the-legend-of-zelda-ocarina-of-time-switch-2/"
+        },
+        {
+          "label": "40주년 다이렉트 보도자료 — Nintendo",
+          "url": "https://www.nintendo.com/us/whatsnew/the-legend-of-zelda-40th-anniversary-celebration-revealed-in-new-nintendo-direct-presentation/"
+        },
+        {
+          "label": "개발자에게 물어보았습니다 Vol.24 Part 2 — Nintendo",
+          "url": "https://www.nintendo.com/us/whatsnew/ask-the-developer-vol-24-the-legend-of-zelda-ocarina-of-time-part-2/"
+        },
+        {
+          "label": "ZELDA NOTES (시간의 오카리나) — 한국닌텐도",
+          "url": "https://www.nintendo.com/kr/zelda/notes/ocarina/index.html"
+        },
+        {
+          "label": "젤다의 전설 40주년 애니버서리 에디션 — 한국닌텐도",
+          "url": "https://www.nintendo.com/kr/hardware/switch2/lineup/zelda40th/"
+        },
+        {
+          "label": "The Legend of Zelda: Ocarina of Time Reviews — Metacritic",
+          "url": "https://www.metacritic.com/game/the-legend-of-zelda-ocarina-of-time-2026/"
+        },
+        {
+          "label": "Ocarina of Time 리뷰 — GamesRadar+",
+          "url": "https://www.gamesradar.com/games/the-legend-of-zelda/the-legend-of-zelda-ocarina-of-time-remake-review/"
+        },
+        {
+          "label": "[인터뷰] 시간의 오카리나 리메이크 — 인벤",
+          "url": "https://www.inven.co.kr/webzine/news/?news=322980"
+        },
+        {
+          "label": "출시 4일 만에 520만 장 — 디스이즈게임",
+          "url": "https://www.thisisgame.com/articles/432568"
+        },
+        {
+          "label": "리뷰 점수 총정리 — 게임와이",
+          "url": "http://www.gamey.kr/news/articleView.html?idxno=3019518"
+        }
+      ]
+    },
+    {
       "id": "gta6-2026",
       "kicker": "COVER STORY / 12",
       "game": "gta6",
