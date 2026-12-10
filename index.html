@@ -663,8 +663,8 @@ function initRoomLighting(){
   const r=Math.random;far=[];near=[];beads=[];bokeh=[];
   /* v0.97 — a quiet drizzle: a handful of thin, faint streaks, a few small beads,
      and only a hint of city light caught in the wet glass. */
-  for(let i=0;i<20;i++)far.push({x:r(),y:r(),v:.38+r()*.55,l:.025+r()*.03,a:.055+r()*.075,w:.45+r()*.35});
-  for(let i=0;i<6;i++)near.push({x:r(),y:r(),v:.85+r()*.7,l:.04+r()*.04,a:.09+r()*.09,w:.7+r()*.4});
+  for(let i=0;i<26;i++)far.push({x:r(),y:r(),v:.38+r()*.55,l:.05+r()*.04,a:.05+r()*.06,w:.4+r()*.3});
+  for(let i=0;i<8;i++)near.push({x:r(),y:r(),v:.85+r()*.7,l:.075+r()*.045,a:.085+r()*.075,w:.65+r()*.35});
   for(let i=0;i<6;i++)beads.push({x:.02+r()*.96,y:r(),r:.5+r()*.6,v:.005+r()*.02,p:r()*6.28});
   for(let i=0;i<3;i++)bokeh.push({x:.05+r()*.9,y:.12+r()*.8,r:.8+r()*1,warm:r()>.45,p:r()*6.28,v:.4+r()*.9});
  }
@@ -696,8 +696,8 @@ function initRoomLighting(){
     rctx.strokeStyle='rgba(172,212,255,'+al.toFixed(3)+')';
     rctx.lineWidth=d.w;
     rctx.beginPath();rctx.moveTo(x0,y0);rctx.lineTo(x0+dx,y0+len);rctx.stroke();
-    rctx.strokeStyle='rgba(230,246,255,'+(al*1.25).toFixed(3)+')';
-    rctx.lineWidth=d.w*.7;
+    rctx.strokeStyle='rgba(230,246,255,'+(al*1.35).toFixed(3)+')';
+    rctx.lineWidth=d.w*.75;
     rctx.beginPath();rctx.moveTo(x0+dx*.74,y0+len*.72);rctx.lineTo(x0+dx,y0+len);rctx.stroke();
    }
   };
@@ -751,8 +751,9 @@ function initRoomLighting(){
     const x=cr.left-ar.left-ox,y=cr.top-ar.top-oy,w=cr.width,h=cr.height;
     sglow.style.left=x+'px';sglow.style.top=y+'px';sglow.style.width=w+'px';sglow.style.height=h+'px';
     flash.style.left=(x+w/2)+'px';flash.style.top=(y+h/2)+'px';flash.style.width=(w*1.7)+'px';flash.style.height=(h*1.7)+'px';
-    light.style.setProperty('--spr',Math.max(26,Math.round(w*.3))+'px');
-    light.style.setProperty('--spr2',Math.max(60,Math.round(w*.68))+'px');
+    const spr=Math.max(26,Math.round(w*.3))+'px',spr2=Math.max(60,Math.round(w*.68))+'px';
+    light.style.setProperty('--spr',spr);light.style.setProperty('--spr2',spr2);
+    art.style.setProperty('--spr',spr);art.style.setProperty('--spr2',spr2);
    }}
   /* the rain canvas sits exactly on the window's bounding box */
   if(rcvs){
