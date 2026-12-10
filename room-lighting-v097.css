@@ -1,0 +1,331 @@
+/* v0.97 — room lighting: a calmer rain, quiet display cabinets, a warmer and far more
+   present brown-tube glow, and lamps whose breathing is plain to see on a phone.
+   In portrait a rain window is painted over the top-left window (canvas, .rl-win) with the
+   photograph's own ivy laid back on top (.rl-leaves) so the streaks stay behind the leaves.
+   Layers, back to front: .room-light (cached bloom group) · .room-motion (breathing lamps,
+   dust, steam) · .room-rain (window) · .room-dim (power-off veil) · the CRT itself at z-index:2,
+   with a phosphor + scanline film on its glass (.crt-display::after). */
+
+/* the brown tube's own colour, also read by the glass film below */
+#app>.arcade-entrance .cabinet.room-art{--sg:168 200 226;--sga:.55}
+
+.rl-root{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.room-light{mix-blend-mode:screen;--sg:168 200 226;--sga:.55;--spr:120px;--spr2:300px}
+.room-motion .rl-l,.room-motion .rl-bar,.room-motion .rl-sweep,.room-motion .rl-ambient,.room-motion .rl-dust i,.room-motion .rl-steam i{mix-blend-mode:screen}
+.room-dim{position:absolute;inset:0;background:#03060a;opacity:0;transition:opacity .85s ease-out}
+.room-dim.is-off{opacity:.17}
+#app>.arcade-entrance .cabinet.room-art .crt-display{position:absolute;z-index:2}
+
+.rl-stage{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
+
+/* one light source: a hot core with a long, faint tail */
+.rl-l{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--c)/var(--a)) 0%,rgb(var(--c)/calc(var(--a)*.9)) 12%,
+    rgb(var(--c)/calc(var(--a)*.44)) 29%,rgb(var(--c)/calc(var(--a)*.15)) 52%,
+    rgb(var(--c)/calc(var(--a)*.04)) 76%,transparent 100%)}
+/* a glowing strip (shelf LED, neon tube, console LED) */
+.rl-bar{position:absolute;transform:translate(-50%,-50%);border-radius:999px;filter:blur(4px);
+  background:linear-gradient(90deg,transparent 0%,rgb(var(--c)/calc(var(--a)*.5)) 8%,
+    rgb(var(--c)/var(--a)) 24%,rgb(var(--c)/calc(var(--a)*.92)) 50%,rgb(var(--c)/var(--a)) 76%,
+    rgb(var(--c)/calc(var(--a)*.5)) 92%,transparent 100%)}
+.rl-bar.vert{background:linear-gradient(180deg,transparent 0%,rgb(var(--c)/calc(var(--a)*.5)) 8%,
+  rgb(var(--c)/var(--a)) 24%,rgb(var(--c)/calc(var(--a)*.92)) 50%,rgb(var(--c)/var(--a)) 76%,
+  rgb(var(--c)/calc(var(--a)*.5)) 92%,transparent 100%)}
+
+/* v0.97 — the glass doors stay quiet: no sweep highlight across the display cabinets */
+
+/* ---- CRT spill: colour follows the picture, geometry set by script ---- */
+.rl-screen{position:absolute;border-radius:7%/10%;
+  box-shadow:0 0 calc(var(--spr)*.9) calc(var(--spr)*.34) rgb(var(--sg)/calc(var(--sga)*.92)),
+             0 0 var(--spr2) calc(var(--spr2)*.3) rgb(var(--sg)/calc(var(--sga)*.78)),
+             0 0 calc(var(--spr2)*1.7) calc(var(--spr2)*.46) rgb(var(--sg)/calc(var(--sga)*.3)),
+             0 0 calc(var(--spr2)*2.7) calc(var(--spr2)*.72) rgb(var(--sg)/calc(var(--sga)*.13))}
+/* the whole room catching the tube's colour, and the pool it throws on the floor */
+.rl-crtwash{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--sg)/calc(var(--sga)*.26)) 0%,
+    rgb(var(--sg)/calc(var(--sga)*.12)) 40%,rgb(var(--sg)/calc(var(--sga)*.045)) 70%,transparent 100%)}
+.rl-swall{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--sg)/calc(var(--sga)*.34)) 0%,
+    rgb(var(--sg)/calc(var(--sga)*.15)) 42%,rgb(var(--sg)/calc(var(--sga)*.05)) 68%,transparent 100%)}
+.rl-sfloor{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--sg)/calc(var(--sga)*.36)) 0%,
+    rgb(var(--sg)/calc(var(--sga)*.15)) 44%,transparent 100%)}
+/* the same picture light, reflected in the cabinet glass */
+.rl-sglass{position:absolute;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(closest-side,rgb(var(--sg)/calc(var(--sga)*.26)) 0%,
+    rgb(var(--sg)/calc(var(--sga)*.1)) 50%,transparent 100%)}
+.rl-flash{position:absolute;transform:translate(-50%,-50%);border-radius:50%;opacity:0;
+  background:radial-gradient(closest-side,rgb(var(--sg)/.85) 0%,rgb(var(--sg)/.24) 40%,transparent 100%)}
+.room-light.rl-ignite .rl-flash{animation:rlFlash .62s ease-out both}
+
+/* ---- dust drifting inside the light ---- */
+.rl-dust{position:absolute;inset:0}
+.rl-dust i{position:absolute;width:3.4px;height:3.4px;border-radius:50%;background:rgb(255 243 220/.8);
+  box-shadow:0 0 6px rgb(255 228 186/.55),0 0 12px rgb(255 214 160/.22);opacity:0;
+  animation:rlDust var(--d,30s) linear infinite;animation-delay:var(--dl,0s);
+  will-change:transform,opacity}
+.rl-dust i.big{width:6px;height:6px;filter:blur(1.2px);background:rgb(255 236 206/.5)}
+
+/* ---- steam above the mug (portrait) ---- */
+.rl-steam{position:absolute;inset:0;display:none}
+.room-motion.is-portrait .rl-steam{display:block}
+.rl-steam i{position:absolute;width:9px;height:26px;border-radius:50%;
+  background:radial-gradient(closest-side,rgb(255 232 208/.42) 0%,rgb(255 226 200/.14) 55%,transparent 100%);
+  filter:blur(2.5px);opacity:0;animation:rlSteam var(--sd,7.5s) ease-in-out infinite;animation-delay:var(--sdl,0s);
+  will-change:transform,opacity}
+
+@keyframes rlDust{
+  0%{transform:translate3d(0,7px,0) scale(.7);opacity:0}
+  10%{opacity:var(--o,.7)}
+  45%{transform:translate3d(var(--dx,10px),-14px,0) scale(1.05);opacity:calc(var(--o,.7)*.85)}
+  78%{opacity:calc(var(--o,.7)*.4)}
+  100%{transform:translate3d(calc(var(--dx,10px)*1.7),-34px,0) scale(.6);opacity:0}}
+@keyframes rlSteam{
+  0%{transform:translate3d(0,6px,0) scale(.6);opacity:0}
+  22%{opacity:.55}
+  55%{transform:translate3d(calc(var(--sx,4px)),-16px,0) scale(1.05);opacity:.36}
+  100%{transform:translate3d(calc(var(--sx,4px)*-1.4),-34px,0) scale(1.4);opacity:0}}
+@keyframes rlFlash{0%{opacity:.9}55%{opacity:.28}100%{opacity:0}}
+/* the glass of the tube: a slow phosphor swell over faint scanlines */
+@keyframes rlTubeBreathe{0%,100%{opacity:.72}42%{opacity:1}68%{opacity:.85}}
+
+/* the lamps breathe: from 34% brightness at 0.78 spread to full brightness at 1.20 spread,
+   twice per cycle, so the swell is unmistakable even on a phone in daylight.
+   Every lamp runs at its own period, so the room never pulses in unison. */
+@keyframes rlBreath{
+  0%{opacity:.34;transform:translate(-50%,-50%) scale(.78)}
+  14%{opacity:.58;transform:translate(-50%,-50%) scale(.9)}
+  46%{opacity:1;transform:translate(-50%,-50%) scale(1.2)}
+  61%{opacity:.84;transform:translate(-50%,-50%) scale(1.04)}
+  78%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}
+  100%{opacity:.34;transform:translate(-50%,-50%) scale(.78)}}
+@keyframes rlBreathBar{
+  0%{opacity:.55}46%{opacity:1}72%{opacity:.78}100%{opacity:.55}}
+/* shelf LEDs only glow gently now — the cabinets are furniture, not a light show */
+@keyframes rlShelfCalm{0%{opacity:.8}50%{opacity:1}100%{opacity:.8}}
+/* a real neon tube: irregular drop-outs, a short double blink, then calm */
+@keyframes rlNeonFlicker{
+  0%,3.6%{opacity:1}
+  4.0%{opacity:.3}
+  4.5%{opacity:.92}
+  4.9%{opacity:.42}
+  5.5%{opacity:1}
+  6.1%{opacity:.96}
+  6.5%{opacity:1}
+  26.5%{opacity:1}
+  27.0%{opacity:.46}
+  27.6%{opacity:1}
+  54.0%{opacity:1}
+  54.4%{opacity:.24}
+  55.0%{opacity:.78}
+  55.6%{opacity:.38}
+  56.3%{opacity:1}
+  77.5%{opacity:.93}
+  78.2%{opacity:1}
+  92.0%{opacity:1}
+  92.5%{opacity:.62}
+  93.1%{opacity:1}
+  100%{opacity:1}}
+/* the blue bloom that kicks with each drop-out */
+@keyframes rlNeonSurge{
+  0%,3.6%{opacity:0}
+  4.0%{opacity:.75}
+  4.6%{opacity:.1}
+  5.0%{opacity:.6}
+  5.8%{opacity:0}
+  26.5%{opacity:0}
+  27.0%{opacity:.62}
+  28.0%{opacity:0}
+  54.0%{opacity:0}
+  54.4%{opacity:.85}
+  55.2%{opacity:.2}
+  55.8%{opacity:.7}
+  57.0%{opacity:0}
+  92.0%{opacity:0}
+  92.5%{opacity:.5}
+  93.6%{opacity:0}
+  100%{opacity:0}}
+/* the wall wash behind the sign follows the tube more gently */
+@keyframes rlNeonWash{
+  0%,3.6%{opacity:1}
+  4.2%{opacity:.55}
+  5.8%{opacity:1}
+  26.8%{opacity:1}
+  27.2%{opacity:.7}
+  28.2%{opacity:1}
+  54.2%{opacity:1}
+  55.0%{opacity:.6}
+  57.0%{opacity:1}
+  92.3%{opacity:1}
+  93.4%{opacity:.75}
+  94.4%{opacity:1}
+  100%{opacity:1}}
+@keyframes rlFlicker{
+  0%,100%{opacity:1}
+  11%{opacity:.96}
+  23%{opacity:1}
+  38%{opacity:.95}
+  52%{opacity:.99}
+  67%{opacity:.97}
+  84%{opacity:1}}
+/* a slow ambient swell over the whole room, like a living wallpaper */
+@keyframes rlAmbient{
+  0%{opacity:.55;transform:scale(1)}
+  30%{opacity:1;transform:scale(1.03)}
+  55%{opacity:.7;transform:scale(.99)}
+  80%{opacity:.98;transform:scale(1.02)}
+  100%{opacity:.55;transform:scale(1)}}
+
+/* generous, per-lamp timing */
+.rl-root .rl-lantern{animation:rlBreath 4.9s ease-in-out infinite}
+.rl-root .rl-globe{animation:rlBreath 6.6s ease-in-out infinite;animation-delay:-2.4s}
+.rl-root .rl-qblock{animation:rlBreath 5.7s ease-in-out infinite;animation-delay:-1.4s}
+.rl-root .rl-star{animation:rlBreath 7.4s ease-in-out infinite;animation-delay:-3.7s}
+.rl-root .rl-neon{animation:rlNeonFlicker 11.3s linear infinite}
+.rl-root .rl-neon-bar{animation:rlNeonFlicker 11.3s linear infinite}
+.rl-root .rl-neon-wash{animation:rlNeonWash 11.3s linear infinite}
+.rl-root .rl-neon-surge{animation:rlNeonSurge 11.3s linear infinite}
+.rl-root .rl-shelf-l1,.rl-root .rl-shelf-l2,.rl-root .rl-shelf-l3,
+.rl-root .rl-shelf-r1,.rl-root .rl-shelf-r2,.rl-root .rl-shelf-r3{animation:rlShelfCalm 7.6s ease-in-out infinite}
+.rl-root .rl-shelf-l2,.rl-root .rl-shelf-r2{animation-duration:9.1s;animation-delay:-1.8s}
+.rl-root .rl-shelf-l3,.rl-root .rl-shelf-r3{animation-duration:8.3s;animation-delay:-3.6s}
+.rl-root .rl-shelf-r1{animation-duration:10.2s;animation-delay:-4.4s}
+.rl-root .rl-console{animation:rlBreathBar 4.4s ease-in-out infinite;animation-delay:-1.1s}
+.rl-root .rl-tube-l1,.rl-root .rl-tube-r1{animation:rlFlicker 6.2s ease-in-out infinite;animation-delay:-1.7s}
+.rl-root .rl-tube-l2,.rl-root .rl-tube-r2{animation:rlFlicker 8.7s ease-in-out infinite;animation-delay:-3.1s}
+
+/* ================= landscape room (1439×810 photograph) ================= */
+.rl-root .rl-lantern{left:17.9%;top:85%;width:22%;height:26%;--c:255 206 158;--a:.98}
+.rl-root .rl-lantern-pool{left:17.4%;top:92.4%;width:22%;height:8%;--c:255 198 150;--a:.55}
+.rl-root .rl-lantern-wash{left:14.5%;top:78%;width:27%;height:27%;--c:255 190 140;--a:.085}
+.rl-root .rl-globe{left:94%;top:71.5%;width:18%;height:22%;--c:255 202 166;--a:.95}
+.rl-root .rl-globe-pool{left:94%;top:88.2%;width:18%;height:8%;--c:255 196 158;--a:.5}
+/* the question-block lamp on the left shelf */
+.rl-root .rl-qblock{left:28.3%;top:25.9%;width:9.5%;height:12%;--c:255 206 98;--a:.92}
+/* portrait-only lamps stay dark in the wide room */
+.rl-root .rl-qblock2,.rl-root .rl-star{display:none}
+.rl-root .rl-neon{left:51%;top:6.2%;width:42%;height:14%;--c:132 230 255;--a:.5}
+.rl-root .rl-neon-wash{left:51%;top:12%;width:56%;height:28%;--c:110 210 255;--a:.085}
+.rl-root .rl-neon-bar{left:50.6%;top:5.2%;width:28%;height:2.2%;--c:170 242 255;--a:.95}
+.rl-root .rl-neon-beam{left:51%;top:22%;width:36%;height:32%;--c:120 210 255;--a:.055}
+.rl-root .rl-neon-surge{left:50.6%;top:8%;width:44%;height:20%;--c:150 232 255;--a:.34}
+.rl-root .rl-shelf-l1,.rl-root .rl-shelf-l2,.rl-root .rl-shelf-l3,
+.rl-root .rl-shelf-r1,.rl-root .rl-shelf-r2,.rl-root .rl-shelf-r3{width:18.5%;height:2.2%;--c:255 178 98;--a:.42}
+.rl-root .rl-shelf-l1{left:20.2%;top:13.3%}
+.rl-root .rl-shelf-l2{left:20.2%;top:31.7%}
+.rl-root .rl-shelf-l3{left:20.2%;top:45.4%}
+.rl-root .rl-shelf-r1{left:82.4%;top:13.3%}
+.rl-root .rl-shelf-r2{left:82.4%;top:31.7%}
+.rl-root .rl-shelf-r3{left:82.4%;top:45.4%}
+.rl-root .rl-shelfwash-l1,.rl-root .rl-shelfwash-l2,.rl-root .rl-shelfwash-l3,
+.rl-root .rl-shelfwash-r1,.rl-root .rl-shelfwash-r2,.rl-root .rl-shelfwash-r3{width:22%;height:12%;--c:255 168 88;--a:.026}
+.rl-root .rl-shelfwash-l1{left:20%;top:19%}
+.rl-root .rl-shelfwash-l2{left:20%;top:37%}
+.rl-root .rl-shelfwash-l3{left:20%;top:50%}
+.rl-root .rl-shelfwash-r1{left:82%;top:19%}
+.rl-root .rl-shelfwash-r2{left:82%;top:37%}
+.rl-root .rl-shelfwash-r3{left:82%;top:50%}
+.rl-root .rl-console{left:53%;top:64.6%;width:64%;height:2.6%;--c:96 188 255;--a:.58}
+.rl-root .rl-console-wash{left:53%;top:68.5%;width:66%;height:11%;--c:80 170 255;--a:.085}
+.rl-root .rl-tube-l1{left:1.6%;top:13%;width:5%;height:20%;--c:150 120 255;--a:.5}
+.rl-root .rl-tube-l2{left:1.2%;top:38%;width:4%;height:16%;--c:120 130 255;--a:.36}
+.rl-root .rl-tube-r1{left:97.4%;top:11%;width:6%;height:26%;--c:255 112 206;--a:.46}
+.rl-root .rl-tube-r2{left:99.2%;top:42%;width:4%;height:18%;--c:92 220 255;--a:.36}
+.rl-root .rl-ambient{left:51%;top:34%;width:96%;height:78%;--c:255 206 170;--a:.022}
+.rl-root .rl-swall{left:51%;top:26%;width:50%;height:32%}
+.rl-root .rl-sfloor{left:51%;top:72%;width:58%;height:17%}
+.rl-root .rl-sglass-l{left:19%;top:34%;width:26%;height:34%}
+.rl-root .rl-sglass-r{left:83%;top:34%;width:26%;height:34%}
+.rl-root .rl-crtwash{left:51%;top:43%;width:82%;height:86%}
+.rl-root .rl-flash{left:51.4%;top:37.3%;width:34%;height:42%}
+
+.rl-root .rl-pendant{display:none}
+.rl-root.is-portrait .rl-pendant{display:block;left:50.4%;top:6.8%;width:17%;height:10%;--c:255 208 136;--a:.7;
+  animation:rlBreath 5.4s ease-in-out infinite;animation-delay:-.9s}
+.rl-root.is-portrait .rl-pendant-wash{display:block;left:50.4%;top:9%;width:27%;height:17%;--c:255 196 128;--a:.075}
+
+/* ================= portrait room (1024×1536 photograph) ================= */
+/* measured from the portrait photograph: the oil lantern on the right shelf,
+   the question-block cube at the lower left, the small block on the upper-right shelf,
+   the pixel star lamp under it, the blue slime at the right edge and the ceiling pendant. */
+.rl-root.is-portrait .rl-lantern{left:87.9%;top:24.5%;width:9.5%;height:9.5%;--c:255 202 128;--a:.9}
+.rl-root.is-portrait .rl-lantern-pool{left:87.9%;top:26.6%;width:9%;height:4%;--c:255 198 120;--a:.4}
+.rl-root.is-portrait .rl-lantern-wash{left:86.5%;top:22%;width:14%;height:9%;--c:255 190 130;--a:.08}
+.rl-root.is-portrait .rl-globe{left:86.2%;top:70.5%;width:11%;height:7.5%;--c:98 208 255;--a:.92}
+.rl-root.is-portrait .rl-globe-pool{left:86.2%;top:73.6%;width:11%;height:4.5%;--c:90 200 255;--a:.34}
+.rl-root.is-portrait .rl-qblock{left:10.3%;top:64%;width:15%;height:11%;--c:255 208 120;--a:.98}
+.rl-root.is-portrait .rl-qblock2{display:block;left:77%;top:25%;width:7.5%;height:5.5%;--c:255 216 108;--a:.85}
+.rl-root.is-portrait .rl-star{display:block;left:13.7%;top:68.9%;width:9.5%;height:6%;--c:255 228 132;--a:.88}
+.rl-root.is-portrait .rl-neon{left:50%;top:15%;width:62%;height:14%;--c:132 226 255;--a:.5}
+.rl-root.is-portrait .rl-neon-wash{left:50%;top:21%;width:72%;height:24%;--c:110 205 255;--a:.085}
+.rl-root.is-portrait .rl-neon-bar{left:50%;top:11.9%;width:56%;height:1.3%;--c:158 240 255;--a:.92}
+.rl-root.is-portrait .rl-neon-beam{left:50%;top:34%;width:50%;height:34%;--c:120 205 255;--a:.055}
+.rl-root.is-portrait .rl-neon-surge{left:50%;top:16%;width:64%;height:22%;--c:150 232 255;--a:.32}
+.rl-root.is-portrait .rl-shelf-l1,.rl-root.is-portrait .rl-shelf-l2,.rl-root.is-portrait .rl-shelf-l3,
+.rl-root.is-portrait .rl-shelf-r1,.rl-root.is-portrait .rl-shelf-r2,.rl-root.is-portrait .rl-shelf-r3{width:16%;height:1.3%;--c:255 178 100;--a:.4}
+.rl-root.is-portrait .rl-shelf-l1{left:9.5%;top:25.6%}
+.rl-root.is-portrait .rl-shelf-l2{left:9.5%;top:34.6%}
+.rl-root.is-portrait .rl-shelf-l3{left:9.5%;top:45.6%}
+.rl-root.is-portrait .rl-shelf-r1{left:89.6%;top:25.5%}
+.rl-root.is-portrait .rl-shelf-r2{left:89.6%;top:44.7%}
+.rl-root.is-portrait .rl-shelf-r3{left:89.6%;top:58.5%}
+.rl-root.is-portrait .rl-shelfwash-l1,.rl-root.is-portrait .rl-shelfwash-l2,.rl-root.is-portrait .rl-shelfwash-l3,
+.rl-root.is-portrait .rl-shelfwash-r1,.rl-root.is-portrait .rl-shelfwash-r2,.rl-root.is-portrait .rl-shelfwash-r3{width:19%;height:8%;--c:255 172 92;--a:.028}
+.rl-root.is-portrait .rl-shelfwash-l1{left:9%;top:29%}
+.rl-root.is-portrait .rl-shelfwash-l2{left:9%;top:38%}
+.rl-root.is-portrait .rl-shelfwash-l3{left:9%;top:49%}
+.rl-root.is-portrait .rl-shelfwash-r1{left:89%;top:29%}
+.rl-root.is-portrait .rl-shelfwash-r2{left:89%;top:48%}
+.rl-root.is-portrait .rl-shelfwash-r3{left:89%;top:62%}
+.rl-root.is-portrait .rl-console{left:50.5%;top:62.9%;width:60%;height:1.5%;--c:255 180 96;--a:.66}
+.rl-root.is-portrait .rl-console-wash{left:50.5%;top:65.8%;width:60%;height:7%;--c:255 168 90;--a:.095}
+.rl-root.is-portrait .rl-tube-l1{left:3%;top:20%;width:8%;height:17%;--c:70 130 255;--a:.34}
+.rl-root.is-portrait .rl-tube-l2{left:90%;top:8%;width:6%;height:9%;--c:255 200 140;--a:.32}
+.rl-root.is-portrait .rl-tube-r1{left:96%;top:26%;width:5%;height:13%;--c:255 120 200;--a:.36}
+.rl-root.is-portrait .rl-tube-r2{left:1.5%;top:60%;width:4%;height:11%;--c:80 200 255;--a:.24}
+.rl-root.is-portrait .rl-ambient{left:50%;top:36%;width:100%;height:86%;--c:255 202 168;--a:.02}
+.rl-root.is-portrait .rl-swall{left:50%;top:33%;width:58%;height:22%}
+.rl-root.is-portrait .rl-sfloor{left:50%;top:60%;width:62%;height:13%}
+.rl-root.is-portrait .rl-sglass-l{left:9%;top:36%;width:20%;height:24%}
+.rl-root.is-portrait .rl-sglass-r{left:90%;top:40%;width:20%;height:26%}
+.rl-root.is-portrait .rl-crtwash{left:50%;top:40%;width:100%;height:66%}
+.rl-root.is-portrait .rl-flash{left:50.2%;top:42.6%;width:52%;height:28%}
+
+/* ---- the tube's glass: phosphor swell + faint scanlines, on top of the picture ---- */
+#app>.arcade-entrance .cabinet.room-art .crt-display::after{content:"";position:absolute;inset:0;z-index:6;
+  pointer-events:none;border-radius:inherit;
+  background:radial-gradient(ellipse at 50% 46%,rgb(255 255 255/.06) 0%,rgb(255 255 255/.022) 48%,transparent 72%),
+    repeating-linear-gradient(0deg,rgb(255 255 255/.055) 0 1px,transparent 1px 3px);
+  mix-blend-mode:screen;animation:rlTubeBreathe 7.6s ease-in-out infinite}
+#app>.arcade-entrance .cabinet.room-art .crt-display.powered-off::after{opacity:0;animation:none}
+
+/* ---- the rain window (portrait only; painted by room-lighting script) ---- */
+.rl-win{position:absolute;left:0;top:0;display:block;width:100%;height:100%;
+  mix-blend-mode:screen;opacity:0;transition:opacity .8s ease-out}
+.room-rain.is-live .rl-win{opacity:1}
+.rl-leaves{position:absolute;inset:0;background-image:var(--portrait-room-image);background-size:100% 100%;
+  background-position:0 0;background-repeat:no-repeat;pointer-events:none;display:none;
+  clip-path:polygon(0% 0%,30% 0%,30% 12.4%,12.8% 12.4%,12.8% 10.6%,8% 7%,0% 5.6%)}
+.room-rain.is-portrait .rl-leaves{display:block}
+
+/* quiet the extra layers on small screens so phones stay smooth */
+@media(max-width:900px){
+  .rl-root .rl-lantern-wash,.rl-root .rl-neon-wash,.rl-root .rl-neon-beam,
+  .rl-root .rl-shelfwash-l1,.rl-root .rl-shelfwash-l2,.rl-root .rl-shelfwash-l3,
+  .rl-root .rl-shelfwash-r1,.rl-root .rl-shelfwash-r2,.rl-root .rl-shelfwash-r3,
+  .rl-root .rl-console-wash,.rl-root .rl-ambient,.rl-root .rl-sglass-l,.rl-root .rl-sglass-r{opacity:.72}
+  .room-light{--spr:70px;--spr2:170px}
+  .rl-dust i{width:2.8px;height:2.8px}
+  .rl-dust i.big{width:4.6px;height:4.6px}
+  .rl-steam i{width:7px;height:20px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .rl-root .rl-l,.rl-root .rl-bar,.rl-root .rl-ambient,
+  .rl-root .rl-neon-surge,.rl-root .rl-dust,.rl-root .rl-steam{animation:none!important}
+  .rl-root .rl-dust,.rl-root .rl-steam{display:none}
+  .room-light.rl-ignite .rl-flash{animation:none}
+  #app>.arcade-entrance .cabinet.room-art .crt-display::after{animation:none}
+  .room-dim{transition:none}
+  .rl-win{transition:none}
+}
