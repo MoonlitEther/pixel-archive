@@ -1,6 +1,9 @@
 /* PIXEL ARCHIVE v1.09 — 06 PLAY: a multi-system emulator living inside the home CRT.
    Everything here is scoped under .pa9 / .crt-display.pa9-* so the rest of the site is untouched. */
 
+/* channel 006 shows its own "CH 006 · MULTI EMULATOR" line: no double OSD on top of it */
+.crt-display.pa9-on .crt-osd { display: none !important; }
+
 .crt-display .pa9,
 .pa9 {
   --pa9-g: #9cfb71;
