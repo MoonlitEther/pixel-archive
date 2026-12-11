@@ -108,6 +108,7 @@
         '<aside class="pa-side">' +
           '<section class="pa-card">' +
             '<h2><i>01</i> 롬 넣기</h2>' +
+            '<a class="pa-btn go" style="display:block;margin:8px 0;text-align:center" href="./ps2/">PLAYSTATION 2 · PS2 전용 실행</a>' +
             '<div class="pa-drop" id="pa-drop">' +
               '<p><strong>롬 파일을 여기로 끌어다 놓으세요</strong>또는 기기에서 파일을 고르세요.</p>' +
               '<button type="button" class="pa-btn go" id="pa-pick">파일 선택</button>' +
