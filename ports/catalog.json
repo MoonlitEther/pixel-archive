@@ -37,7 +37,15 @@
           "label": "공식 설치 문서",
           "url": "https://github.com/diasurgical/devilutionX/blob/master/docs/installing.md"
         }
-      ]
+      ],
+      "media": {
+        "image": "https://github.com/user-attachments/assets/ee902926-6382-4ee5-b1c2-7947e8b434e9",
+        "source": "https://github.com/diasurgical/DevilutionX",
+        "alt": "DevilutionX 프로젝트 공개 이미지",
+        "caption": "DevilutionX 공식 README 이미지 (실기기 검수 사진 아님)"
+      },
+      "download": "https://github.com/diasurgical/DevilutionX/releases",
+      "guide": "https://github.com/diasurgical/DevilutionX/blob/master/docs/installing.md"
     },
     {
       "id": "ship-harkinian-android",
@@ -73,7 +81,15 @@
           "label": "알려진 문제",
           "url": "https://github.com/Waterdish/Shipwright-Android/issues"
         }
-      ]
+      ],
+      "media": {
+        "image": "https://raw.githubusercontent.com/HarbourMasters/Shipwright/develop/docs/shiptitle.darkmode.png",
+        "source": "https://github.com/HarbourMasters/Shipwright",
+        "alt": "Ship of Harkinian 프로젝트 로고",
+        "caption": "기반 프로젝트 공식 로고 (Android 게임 화면 아님)"
+      },
+      "download": "https://github.com/Waterdish/Shipwright-Android/releases",
+      "guide": "https://github.com/Waterdish/Shipwright-Android"
     },
     {
       "id": "openrct2",
@@ -108,7 +124,9 @@
           "label": "공식 배포 페이지",
           "url": "https://openrct2.io/download/release"
         }
-      ]
+      ],
+      "download": "https://github.com/OpenRCT2/OpenRCT2/releases",
+      "guide": "https://docs.openrct2.io/en/latest/installing/installing-on-android.html"
     },
     {
       "id": "scummvm-android",
@@ -144,7 +162,10 @@
           "label": "게임 호환 목록",
           "url": "https://www.scummvm.org/compatibility/"
         }
-      ]
+      ],
+      "download": "https://www.scummvm.org/downloads/",
+      "guide": "https://docs.scummvm.org/en/latest/other_platforms/android.html",
+      "gallery": "https://www.scummvm.org/screenshots/"
     }
   ]
 }
