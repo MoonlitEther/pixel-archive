@@ -377,7 +377,10 @@
       'window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason,m=(r&&(r.message||r.name))||String(r||"");' +
       "if(String(m).toLowerCase().indexOf('wake lock')>=0||String(m).toLowerCase().indexOf('wakelock')>=0){e.preventDefault();}});" +
       'var n=0,t=setInterval(function(){var c=document.querySelector("#game canvas");' +
-      'if(window.EJS_emulator&&c&&c.width>0){clearInterval(t);post("boot",c.width+"x"+c.height);}' +
+      'if(window.EJS_emulator&&c&&c.width>0){clearInterval(t);post("boot",c.width+"x"+c.height);' +
+      'if(navigator.maxTouchPoints>0&&window.matchMedia&&matchMedia("(pointer:coarse)").matches){var k=0,p=setInterval(function(){try{var e=window.EJS_emulator;' +
+      'if(e&&e.virtualGamepad&&e.virtualGamepad.style.display==="none"){e.touch=true;e.virtualGamepad.style.display="";}' +
+      '}catch(err){}if(++k>24)clearInterval(p);},250);}}' +
       'if(++n>200){clearInterval(t);post("timeout","");}},200);' +
       '})();<\/script>' +
       '<script src="' + CDN + 'loader.js"><\/script></body></html>';
