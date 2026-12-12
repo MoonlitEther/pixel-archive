@@ -1,21 +1,26 @@
-/* PIXEL ARCHIVE v1.12 — 06 PLAY: one CRT in the game room, many systems.
-   v1.12 keeps every v1.11 fix (.zip roms unpacked in the browser, rom Blob over
-   postMessage, Korean boot states, rom shelf, Korean control bar and quick menu)
-   and changes fullscreen: instead of a drawn plastic case, the room photograph
-   itself is enlarged so the real Sony tube fills the view, the live glass sits
-   on that tube's screen, and the homepage's scanlines and glass ride on top.
-   Self-contained module: remove the <link>/<script> tags (or `git revert`)
-   and the site is back to the plain home CRT. Rom files never leave the browser. */
+/* PIXEL ARCHIVE v1.13 — 06 PLAY: one CRT in the game room, many systems.
+   v1.13 adds the Sega Saturn core (yabause, no threads needed), hands DOS and PSP
+   to the isolated `play-threads/` player (they are thread-only cores and this page
+   has no COOP/COEP headers), gives FBNeo a one-tap switch to MAME 2003 PLUS for
+   romset mismatches, and takes several files at once (parent rom, BIOS, cue+bin).
+   v1.12's fullscreen — the real Sony tube of the room photograph, scanlines and
+   glass over the live picture — is untouched, as is everything from v1.11
+   (.zip roms unpacked in the browser, Korean boot states, rom shelf, Korean
+   control bar and quick menu). Self-contained: remove the <link>/<script> tags
+   (or `git revert`) and the site is back to the plain home CRT. Roms stay in
+   the browser. */
 (function () {
   'use strict';
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.12';
+  var VERSION = 'v1.13';
   var LS_SYS = 'pa9.system';
   var DB_NAME = 'pixel-archive-play';
   var DB_STORE = 'roms';
   var DB_STATES = 'states';
+  var DB_BIOS = 'bios';
+  var DB_HANDOFF = 'handoff';
   var THREADS_OK = (typeof SharedArrayBuffer === 'function');
   var HAS_DECOMP = (typeof DecompressionStream === 'function');
 
@@ -35,6 +40,7 @@
     { id: 'pce',    core: 'mednafen_pce',     ko: 'PC 엔진',         en: 'PC ENGINE',           exts: ['pce', 'sgx'],                       hint: '.pce · .sgx' },
     { id: 'n64',    core: 'mupen64plus_next', ko: '닌텐도 64',       en: 'NINTENDO 64',         exts: ['z64', 'n64', 'v64'],                hint: '.z64 · .n64 (용량 큼)' },
     { id: 'psx',    core: 'pcsx_rearmed',     ko: '플레이스테이션',  en: 'PLAYSTATION',         exts: ['chd', 'pbp', 'cue', 'iso', 'img'],  hint: '.chd · .pbp · .cue', bios: true },
+    { id: 'saturn', core: 'yabause',          ko: '세가 새턴',       en: 'SEGA SATURN',         exts: ['cue', 'iso', 'chd', 'mds', 'ccd', 'zip'], hint: '.chd · .cue · .iso', bios: true },
     { id: 'dos',    core: 'dosbox_pure',      ko: '도스',            en: 'MS-DOS',              exts: ['dosz', 'exe', 'com', 'zip'],        hint: '.zip · .dosz · .exe', threads: true },
     { id: 'psp',    core: 'ppsspp',           ko: 'PSP',             en: 'PLAYSTATION PORTABLE', exts: ['iso', 'cso', 'pbp'],               hint: '.iso · .cso · .pbp', threads: true }
   ];
@@ -188,6 +194,7 @@
     renderSys();
     renderSamples();
     renderLib();
+    renderBios();
     status('', false);
     fsLayout();
   }
@@ -216,10 +223,14 @@
                 '<label class="pa9-syswrap">기종 <select class="pa9-sel" id="pa9-sys">' + sysOptions() + '</select></label>' +
                 '<button type="button" class="pa9-btn" id="pa9-runner">PIXEL RUNNER</button>' +
                 '<a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · 전용 실행</a>' +
+                '<a class="pa9-btn ps2" id="pa9-thread-link" href="./play-threads/">도스·PSP 전용</a>' +
               '</div>' +
               '<div class="pa9-ilist" id="pa9-ilist" hidden></div>' +
               '<div class="pa9-samples" id="pa9-samples"></div>' +
-              '<div class="pa9-note">롬은 서버로 올라가지 않고 이 브라우저 안에서만 열립니다 · <b>16기종</b> · 한글 메뉴</div>' +
+              '<div class="pa9-arcadenote" id="pa9-arcade-note" hidden>한글 패치·클론 롬은 파일 체크섬이 원본과 달라 FBNeo가 거부할 수 있습니다. ' +
+                '<b>부모 롬(ddonpach.zip 등)을 함께 선택</b>하거나 <b>[MAME로 실행]</b>으로 전환해 보세요. ' +
+                'FBNeo의 패치 롬 허용 옵션은 기본 켜짐이지만 system/fbneo/patched 폴더에 넣은 파일만 해당합니다.</div>' +
+              '<div class="pa9-note">롬은 서버로 올라가지 않고 이 브라우저 안에서만 열립니다 · <b>' + SYSTEMS.length + '기종</b> · 한글 메뉴</div>' +
             '</div>' +
             '<div class="pa9-stage" id="pa9-stage" hidden></div>' +
             '<div class="pa9-boot" id="pa9-boot" hidden>' +
@@ -230,6 +241,7 @@
                 '<div class="pa9-boot-a" id="pa9-boot-a" hidden>' +
                   '<button type="button" class="pa9-btn go" id="pa9-retry">다시 시도</button>' +
                   '<button type="button" class="pa9-btn" id="pa9-other">다른 기종으로 실행</button>' +
+                  '<button type="button" class="pa9-btn" id="pa9-boot-mame" hidden>MAME로 실행</button>' +
                 '</div>' +
                 '<button type="button" class="pa9-boot-x" id="pa9-boot-x" hidden>닫기</button>' +
               '</div>' +
@@ -241,7 +253,9 @@
               '<button type="button" class="pa9-qi" data-q="save">💾 세이브 저장 <small>Save State</small></button>' +
               '<button type="button" class="pa9-qi" data-q="load">📂 세이브 불러오기 <small>Load State</small></button>' +
               '<button type="button" class="pa9-qi" data-q="sound" id="pa9-q-sound">🔊 소리 켜기 / 끄기</button>' +
+              '<button type="button" class="pa9-qi" data-q="mame" id="pa9-q-mame" hidden>🎛 코어 전환 · MAME 2003 PLUS로 다시 실행</button>' +
               '<button type="button" class="pa9-qi" data-q="eject">⏏ 다른 롬 고르기</button>' +
+              '<div class="pa9-q-note" id="pa9-q-note" hidden>한글 패치·클론 롬은 체크섬이 달라 FBNeo가 거부할 수 있습니다 → 위 <b>코어 전환 · MAME</b>을 눌러 보세요.</div>' +
               '<button type="button" class="pa9-qa" data-q="adv">고급 에뮬 설정 (원본 메뉴) 열기</button>' +
             '</div></div>' +
             '<div class="pa9-syspick" id="pa9-syspick" hidden><div class="pa9-q-body sp">' +
@@ -264,6 +278,7 @@
           '<button type="button" class="pa9-tb" id="pa9-save" hidden>보관함 저장</button>' +
           '<button type="button" class="pa9-tb" id="pa9-eject" hidden>롬 바꾸기</button>' +
           '<button type="button" class="pa9-tb" id="pa9-menu" hidden>메뉴</button>' +
+          '<button type="button" class="pa9-tb" id="pa9-core" hidden>MAME로 실행</button>' +
           '<button type="button" class="pa9-tb" id="pa9-full">전체화면</button>' +
           '<button type="button" class="pa9-tb" id="pa9-exit" hidden>나가기</button>' +
         '</div>' +
@@ -303,18 +318,39 @@
       '<div class="pa9-url-row"><input type="url" id="pa9-url" placeholder="https://…/game.nes" spellcheck="false" inputmode="url"><button type="button" class="pa9-btn" id="pa9-url-go">실행</button></div>' +
       '<div class="pa9-note" id="pa9-t-samples">무료 테스트 롬</div>' +
       '<div class="pa9-samples" id="pa9-t-samples-list"></div>' +
+      '<div class="pa9-note">BIOS · 부모 롬 (선택) · <b id="pa9-bios-n">없음</b></div>' +
+      '<div class="pa9-row2"><button type="button" class="pa9-btn" id="pa9-bios-pick">BIOS 파일 넣기</button>' +
+      '<button type="button" class="pa9-btn" id="pa9-bios-del">BIOS 지우기</button>' +
+      '<span class="pa9-note">세가 새턴 sega_101.bin · PS1 scph5501.bin · 네오지오 neogeo.zip</span></div>' +
       '<div class="pa9-note">내 롬 보관함 (<b id="pa9-t-lib-n">0</b>) · 이 브라우저(IndexedDB)에만</div>' +
       '<div class="pa9-lib" id="pa9-lib"></div>' +
-      '<div class="pa9-help"><b>PS1</b> 은 BIOS가 필요합니다(아래 고급 에뮬 설정 → Settings → BIOS). <b>DOS·PSP</b> 는 스레드 전용 코어라 이 페이지에서는 실행되지 않습니다. <b>전체화면</b>에서는 브라운관 TV 본체가 크게 뜨고, 세로 화면이면 아래쪽에 전용 터치 패드가 놓입니다.</div>' +
+      '<div class="pa9-help"><b>세가 새턴</b>은 BIOS(sega_101.bin)를 넣으면 게임이 켜집니다 · <b>PS1</b> 은 BIOS가 필요합니다(아래 고급 에뮬 설정 → Settings → BIOS). ' +
+      '<b>도스·PSP</b> 는 스레드 전용 코어라 <b>도스·PSP 전용</b> 플레이어에서 실행됩니다. ' +
+      '<b>아케이드</b>는 롬셋이 맞지 않거나 한글 패치 롬이면 [MAME로 실행]을 눌러 주세요(부모 롬은 여러 파일로 함께 선택). 여러 파일을 한 번에 고르면 부모 롬·BIOS·디스크 세트로 묶어 실행합니다. ' +
+      '<b>전체화면</b>에서는 브라운관 TV 본체가 크게 뜨고, 세로 화면이면 아래쪽에 전용 터치 패드가 놓입니다.</div>' +
     '</div>' +
-    '<input type="file" id="pa9-file" hidden>';
+    '<input type="file" id="pa9-file" multiple hidden>' +
+    '<input type="file" id="pa9-bios-file" hidden>';
   }
 
   /* ---------------- wiring ---------------- */
   function bind(wrap) {
     var file = id('pa9-file');
     id('pa9-pick').addEventListener('click', function (e) { e.stopPropagation(); file.click(); });
-    file.addEventListener('change', function () { if (file.files && file.files[0]) handleFile(file.files[0]); file.value = ''; });
+    file.addEventListener('change', function () {
+      var list = file.files ? Array.prototype.slice.call(file.files) : [];
+      file.value = '';
+      if (list.length) handleFiles(list);
+    });
+    id('pa9-bios-pick').addEventListener('click', function (e) { e.stopPropagation(); id('pa9-bios-file').click(); });
+    id('pa9-bios-file').addEventListener('change', function () {
+      var f = this.files && this.files[0];
+      this.value = '';
+      if (f) saveBios(f);
+    });
+    id('pa9-bios-del').addEventListener('click', function (e) { e.stopPropagation(); clearBios(); });
+    id('pa9-core').addEventListener('click', function (e) { e.stopPropagation(); switchToMame(); });
+    id('pa9-boot-mame').addEventListener('click', function (e) { e.stopPropagation(); switchToMame(); });
     id('pa9-sys').addEventListener('change', function () { setSys(this.value, true); });
     id('pa9-runner').addEventListener('click', function (e) { e.stopPropagation(); handRunner(); });
     id('pa9-full').addEventListener('click', function (e) { e.stopPropagation(); toggleFull(); });
@@ -452,6 +488,7 @@
     S.sys = sid;
     try { localStorage.setItem(LS_SYS, sid); } catch (e) {}
     renderSys();
+    renderBios();
     if (relaunch && S.rom && S.rom.sys !== sid) launch({ sys: sid, name: S.rom.name, blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
   }
 
@@ -473,6 +510,8 @@
     }
     var lab = id('pa9-t-sys');
     if (lab) lab.textContent = sysOf(S.sys).ko + ' · ' + sysOf(S.sys).core;
+    var note = id('pa9-arcade-note');
+    if (note) note.hidden = !(S.sys === 'arcade' || S.sys === 'neogeo');
   }
 
   function renderSamples() {
@@ -484,6 +523,84 @@
   }
 
   /* ---------------- rom input ---------------- */
+  /* 여러 파일: 아케이드면 두 번째 zip 을 부모 롬으로, 그 밖에는 하나의 zip 으로 묶는다 */
+  var CRC = (function () {
+    var t = new Uint32Array(256), c, n, k;
+    for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(u8) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function zipFiles(files, name) {
+    var tasks = files.map(function (f) {
+      return f.arrayBuffer().then(function (buf) {
+        var u8 = new Uint8Array(buf);
+        return { name: f.name, data: u8, crc: crc32(u8) };
+      });
+    });
+    return Promise.all(tasks).then(function (entries) {
+      var parts = [], central = [], offset = 0, enc = new TextEncoder();
+      entries.forEach(function (e) {
+        var nm = enc.encode(e.name);
+        var lh = new DataView(new ArrayBuffer(30));
+        lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+        lh.setUint16(8, 0, true); lh.setUint32(14, e.crc, true);
+        lh.setUint32(18, e.data.length, true); lh.setUint32(22, e.data.length, true);
+        lh.setUint16(26, nm.length, true); lh.setUint16(28, 0, true);
+        parts.push(new Uint8Array(lh.buffer), nm, e.data);
+        var cd = new DataView(new ArrayBuffer(46));
+        cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true);
+        cd.setUint16(8, 0x0800, true); cd.setUint16(10, 0, true);
+        cd.setUint32(16, e.crc, true); cd.setUint32(20, e.data.length, true); cd.setUint32(24, e.data.length, true);
+        cd.setUint16(28, nm.length, true);
+
+        cd.setUint32(42, offset, true);
+        central.push(new Uint8Array(cd.buffer), nm);
+        offset += 30 + nm.length + e.data.length;
+      });
+      var cdSize = central.reduce(function (a, x) { return a + x.length; }, 0);
+      var eocd = new DataView(new ArrayBuffer(22));
+      eocd.setUint32(0, 0x06054b50, true);
+      eocd.setUint16(8, entries.length, true); eocd.setUint16(10, entries.length, true);
+      eocd.setUint32(12, cdSize, true); eocd.setUint32(16, offset, true);
+      var blob = new Blob(parts.concat(central, [new Uint8Array(eocd.buffer)]), { type: 'application/zip' });
+      return new File([blob], name, { type: 'application/zip' });
+    });
+  }
+
+  function handleFiles(list) {
+    var files = (list || []).filter(Boolean);
+    if (!files.length) return;
+    if (files.length === 1) { handleFile(files[0]); return; }
+    multiFiles(files, sysOf(S.sys));
+  }
+
+  function multiFiles(files, cur) {
+    if (cur.id === 'arcade' || cur.id === 'neogeo' || cur.id === 'mame') {
+      var zips = files.filter(function (f) { var e = extOf(f.name); return e === 'zip' || e === '7z'; });
+      if (zips.length >= 2) {
+        var main = zips[0], parent = zips[1];
+        status('부모 롬 ' + parent.name + ' 을(를) 함께 넣고 ' + main.name + ' 을 실행합니다 · 롬셋이 맞지 않으면 [MAME로 실행]', true);
+        launch({ sys: cur.id, name: baseName(main.name), blob: main, size: main.size, zipped: true,
+                 parent: parent, parentName: parent.name });
+        return;
+      }
+    }
+    var name = baseName(files[0].name) + '.zip';
+    var sid = S.sys;
+    var cands = byExt(extOf(files[0].name));
+    if (cands.length && !cands.some(function (c) { return c.id === S.sys; })) sid = cands[0].id;
+    status('파일 ' + files.length + '개를 하나로 묶어 ' + sysOf(sid).ko + ' 코어로 실행합니다', true);
+    zipFiles(files, name).then(function (zip) {
+      launch({ sys: sid, name: baseName(name), blob: zip, size: zip.size });
+    }).catch(function (err) {
+      status('파일을 묶지 못했습니다 · ' + ((err && err.message) || '다시 시도해 주세요'), true);
+    });
+  }
+
   function handleFile(f) {
     var name = f.name || 'rom';
     var ext = extOf(name);
@@ -627,7 +744,15 @@
   function launch(rom, force) {
     if (!rom) return;
     var sys = sysOf(rom.sys);
-    if (sys.threads && !THREADS_OK && !force) { caution(sys); return; }
+    if (sys.threads && !THREADS_OK && !force) { handoff(sys, rom); return; }
+    if (!sys.bios) { launchNow(rom, sys, null); return; }
+    /* PS1 · 세가 새턴: 이 기종에 저장해 둔 BIOS 가 있으면 함께 넘긴다 */
+    dbGet(DB_BIOS, 'bios:' + sys.id).then(function (rec) {
+      launchNow(rom, sys, rec && rec.blob ? { blob: rec.blob, name: rec.name } : null);
+    }).catch(function () { launchNow(rom, sys, null); });
+  }
+
+  function launchNow(rom, sys, bios) {
     destroyFrame();
     closeQuick(true);
     S.rom = rom; S.sys = sys.id; S.running = true; S.paused = false;
@@ -657,6 +782,8 @@
 
     var token = ++S.tok;
     var payload = { pa9t: 'rom', name: rom.name, core: sys.core, threads: !!(sys.threads && THREADS_OK), url: rom.url || '' };
+    if (bios && bios.blob) { payload.bios = bios.blob; payload.biosName = bios.name || 'bios.bin'; }
+    if (rom.parent) { payload.parent = rom.parent; payload.parentName = rom.parentName || 'parent.zip'; }
     var ready;
     if (rom.blob) { payload.blob = rom.blob; ready = Promise.resolve(payload); }
     else if (rom.url) { ready = Promise.resolve(payload); }
@@ -706,6 +833,11 @@
       'var src=o.url||"";' +
       'if(o.blob){try{objUrl=URL.createObjectURL(o.blob);src=objUrl}catch(e){post("error","롬 파일을 열지 못했습니다: "+((e&&e.message)||e));return}}' +
       'if(!src){post("error","롬 데이터가 비어 있습니다");return}' +
+      // BIOS·부모 롬은 '이름을 그대로' 시스템 폴더에 먼저 넣는다 (EJS_biosUrl 은 File 을 받으면 멈춘다)
+      'if(o.bios||o.parent){try{window.EJS_externalFiles={};' +
+      'if(o.bios){window.EJS_externalFiles[o.biosName||"bios.bin"]=URL.createObjectURL(new Blob([o.bios]))}' +
+      'if(o.parent){window.EJS_externalFiles[o.parentName||"parent.zip"]=URL.createObjectURL(new Blob([o.parent]))}' +
+      '}catch(e){}}' +
       'window.EJS_player="#game";window.EJS_core=o.core;window.EJS_gameUrl=src;' +
       'window.EJS_pathtodata="' + CDN + '";window.EJS_startOnLoaded=true;' +
       'window.EJS_threads=!!o.threads;window.EJS_color="' + ACCENT + '";' +
@@ -807,16 +939,59 @@
     if (isFull() && !S.running) syncFs();
   }
 
-  function caution(sys) {
+  function caution(sys, msg) {
     var box = id('pa9-caution'); if (!box) return;
     var t = id('pa9-caution-t'), b = id('pa9-caution-b');
     box.hidden = false;
     var idle = id('pa9-idle'); if (idle) idle.hidden = true;
-    if (t) t.textContent = sys.ko + '는 이 페이지에서 실행되지 않습니다';
-    if (b) b.innerHTML = 'EmulatorJS에서 <b>' + esc(sys.core) + '</b> 는 스레드(SharedArrayBuffer) 전용 코어입니다. ' +
-      '이 사이트는 COOP/COEP 헤더가 없는 GitHub Pages라서 브라우저가 스레드를 열어 주지 않습니다. ' +
-      '다른 ' + (SYSTEMS.length - 2) + '기종은 정상 동작합니다.';
-    status(sys.ko + ' · 스레드 코어(실행 불가)', false);
+    var tryBtn = id('pa9-caution-try'); if (tryBtn) tryBtn.hidden = true;
+    if (t) t.textContent = sys.ko + ' · 안내';
+    if (b) b.innerHTML = msg || '이 기종을 실행하려면 <b>도스·PSP 전용</b> 플레이어를 열어 주세요.';
+    status(sys.ko + ' · 안내를 확인해 주세요', false);
+  }
+
+  /* ---------------- DOS · PSP → play-threads (needs COOP/COEP) ---------------- */
+  function saveHandoff(rom, sys, name) {
+    return openDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var t = db.transaction(DB_HANDOFF, 'readwrite');
+        t.objectStore(DB_HANDOFF).put({
+          id: 'handoff', sys: sys.id, name: name || rom.name || 'game',
+          size: rom.size || (rom.blob && rom.blob.size) || 0, added: Date.now(), blob: rom.blob
+        });
+        t.oncomplete = function () { res(); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  function handoff(sys, rom) {
+    if (!rom || !rom.blob) {
+      status(sys.ko + ' · 롬 파일을 직접 골라 주세요', false);
+      caution(sys, '<b>' + esc(sys.ko) + '</b>는 스레드 전용 코어라 <b>도스·PSP 전용 플레이어</b>에서 실행됩니다. ' +
+        '아래 [도스·PSP 전용]을 누르면 전용 화면이 열리고 거기서 롬을 고를 수 있습니다.');
+      return;
+    }
+    S.rom = rom; S.sys = sys.id;
+    renderSys();
+    /* 확장자를 살려서 넘긴다 — 도스 코어는 .exe/.com 을 알아봐야 실행한다 */
+    var fullName = (rom.blob && rom.blob.name) ? rom.blob.name : (rom.name || 'game');
+    status(sys.ko + ' · 전용 스레드 플레이어로 엽니다…', true);
+    bootShow('전용 플레이어로 이동합니다', sys.ko + ' 코어는 브라우저 스레드(SharedArrayBuffer)가 필요해 전용 화면에서 실행합니다');
+    saveHandoff(rom, sys, fullName).then(function () {
+      location.href = './play-threads/?sys=' + encodeURIComponent(sys.id) +
+        '&name=' + encodeURIComponent(fullName) + '&go=1';
+    }).catch(function () {
+      bootHide();
+      caution(sys, '롬을 넘기지 못했습니다(브라우저 저장 공간 문제일 수 있습니다). ' +
+        '<b>[도스·PSP 전용]</b>을 눌러 전용 화면에서 파일을 직접 골라 주세요.');
+    });
+  }
+  function switchToMame() {
+    var rom = S.rom;
+    if (!rom) return;
+    closeQuick(true);
+    status('MAME 2003 PLUS 코어로 다시 실행합니다', true);
+    launch({ sys: 'mame', name: rom.name, blob: rom.blob, url: rom.url, size: rom.size, id: rom.id }, true);
   }
 
   function status(text, sticky) {
@@ -854,6 +1029,11 @@
     status('실행 중 · ' + (S.rom ? S.rom.name : 'ROM') + (sy ? ' / ' + sy.ko : '') +
       (isFull() ? ' · 아래 터치 패드로 조작하세요' : ' · [전체화면]으로 크게 플레이'), false);
     renderCtrl();
+    if (sy && (sy.id === 'arcade' || sy.id === 'neogeo')) {
+      setTimeout(function () {
+        status('롬셋·한글 패치 롬에서 오류가 뜨면 위쪽 [MAME로 실행]을 눌러 주세요', false);
+      }, 2600);
+    }
     fsLayoutLater();
   }
   function hideSoon(el, ms) {
@@ -886,6 +1066,10 @@
   /* ---------------- Korean quick menu ---------------- */
   function openQuick() {
     var q = id('pa9-quick'); if (!q || !S.running) return;
+    var m = id('pa9-q-mame');
+    var arc = !!(S.rom && (S.rom.sys === 'arcade' || S.rom.sys === 'neogeo'));
+    if (m) m.hidden = !arc;
+    var qn = id('pa9-q-note'); if (qn) qn.hidden = !arc;
     S.quick = true;
     q.hidden = false;
     renderSound();
@@ -910,6 +1094,7 @@
     if (q === 'load') { loadStateFromDb(); closeQuick(); return; }
     if (q === 'sound') { cmd('sound'); renderSound(); return; }
     if (q === 'eject') { closeQuick(true); eject(); return; }
+    if (q === 'mame') { closeQuick(true); switchToMame(); return; }
     if (q === 'adv') { closeQuick(true); cmd('adv'); status('고급 에뮬 설정 · 원본 메뉴를 열었습니다', false); return; }
   }
 
@@ -1085,6 +1270,9 @@
   function renderCtrl() {
     var running = S.running && !S.handed;
     var save = id('pa9-save'), ej = id('pa9-eject'), me = id('pa9-menu'), ex = id('pa9-exit'), fu = id('pa9-full');
+    var coreBtn = id('pa9-core');
+    var arcadeOn = !!(running && S.rom && (S.rom.sys === 'arcade' || S.rom.sys === 'neogeo'));
+    if (coreBtn) coreBtn.hidden = !arcadeOn;
     if (save) save.hidden = !(running && S.rom && S.rom.blob && !S.rom.id);
     if (ej) ej.hidden = !running;
     if (me) me.hidden = !running;
@@ -1096,11 +1284,12 @@
   function openDb() {
     if (S.db) return Promise.resolve(S.db);
     return new Promise(function (res, rej) {
-      var r = indexedDB.open(DB_NAME, 2);
+      var r = indexedDB.open(DB_NAME, 3);
       r.onupgradeneeded = function () {
         var db = r.result;
-        if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
-        if (!db.objectStoreNames.contains(DB_STATES)) db.createObjectStore(DB_STATES, { keyPath: 'id' });
+        [DB_STORE, DB_STATES, DB_BIOS, DB_HANDOFF].forEach(function (n) {
+          if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' });
+        });
       };
       r.onsuccess = function () { S.db = r.result; res(S.db); };
       r.onerror = function () { rej(r.error); };
@@ -1215,6 +1404,30 @@
     });
   }
   function saveCurrent() { if (S.rom) saveRom(S.rom); }
+
+  /* ---------------- per-system BIOS (IndexedDB) ---------------- */
+  function saveBios(f) {
+    var sys = sysOf(S.sys);
+    dbPut(DB_BIOS, { id: 'bios:' + sys.id, name: f.name, sys: sys.id, added: Date.now(), blob: f }).then(function () {
+      renderBios();
+      status(sys.ko + ' BIOS · ' + f.name + ' 저장됨', false);
+    }).catch(function () { status('BIOS를 저장하지 못했습니다 · 저장 공간을 확인해 주세요', false); });
+  }
+  function clearBios() {
+    var sys = sysOf(S.sys);
+    dbDel(DB_BIOS, 'bios:' + sys.id).then(function () {
+      renderBios();
+      status(sys.ko + ' BIOS를 지웠습니다', false);
+    }).catch(function () { status('BIOS를 지우지 못했습니다', false); });
+  }
+  function renderBios() {
+    var n = id('pa9-bios-n'); if (!n) return;
+    var sys = sysOf(S.sys);
+    if (!sys.bios) { n.textContent = '이 기종은 필요 없음'; return; }
+    dbGet(DB_BIOS, 'bios:' + sys.id).then(function (rec) {
+      n.textContent = rec && rec.blob ? (rec.name + ' · ' + fmtSize(rec.blob.size)) : '없음';
+    }).catch(function () { n.textContent = '없음'; });
+  }
 
   function stateKey() {
     var r = S.rom;

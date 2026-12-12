@@ -1,8 +1,8 @@
-/* PIXEL ARCHIVE v1.12 — 06 PLAY: a multi-system emulator living inside the home CRT.
+/* PIXEL ARCHIVE v1.13 — 06 PLAY: a multi-system emulator living inside the home CRT.
    Everything here is scoped under .pa9 / .crt-display.pa9-* so the rest of the site is untouched.
-   v1.12: fullscreen enlarges the real Sony tube of the room photograph itself (no drawn
-   case) and lays the homepage's scanlines and glass over the live picture; v1.11's Korean
-   control bar, quick menu, boot/failure states and rom shelf are unchanged. */
+   v1.13: Sega Saturn added, the FBNeo → MAME switch button, the per-system BIOS row and the
+   dos·psp thread-player link; v1.12's fullscreen (the real Sony tube of the room photograph,
+   scanlines and glass over the live picture) and everything else are unchanged. */
 
 /* channel 006 shows its own "CH 006 · MULTI EMULATOR" line: no double OSD on top of it */
 .crt-display.pa9-on .crt-osd { display: none !important; }
@@ -930,3 +930,31 @@ body.pa9-lock { overflow: hidden !important; }
   .crt-display.pa9-fs .pa9-sh,
   .crt-display.pa9-faux .pa9-sh { min-height: 32px; padding: 5px 7px; }
 }
+
+/* ---------- arcade / neogeo advisory (Korean-patched romsets) ---------- */
+.pa9-arcadenote {
+  border: 1px solid #6b5326;
+  border-left: 3px solid #d9a13f;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #2a1f0dcc, #1a150ccc);
+  color: #f0cf95;
+  font-size: 8px;
+  line-height: 1.5;
+  padding: 5px 7px;
+}
+.pa9-arcadenote b { color: #ffe2ad; }
+.pa9-arcadenote[hidden] { display: none !important; }
+.pa9[data-size="s"] .pa9-arcadenote { display: none !important; }
+.crt-display.pa9-fs .pa9-arcadenote { font-size: 10px; padding: 8px 10px; }
+.pa9-q-note {
+  font-size: 8px;
+  line-height: 1.45;
+  color: #e6c48a;
+  background: #2a1f0dcc;
+  border: 1px solid #6b5326;
+  border-left: 3px solid #d9a13f;
+  border-radius: 3px;
+  padding: 5px 7px;
+}
+.pa9-q-note b { color: #ffe2ad; }
+.pa9-q-note[hidden] { display: none !important; }
