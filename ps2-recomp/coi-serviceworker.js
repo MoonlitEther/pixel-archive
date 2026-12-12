@@ -1,5 +1,33 @@
 /*! coi-serviceworker v0.1.7 - Guido Zuidhof and contributors, licensed under MIT */
 let coepCredentialless = false;
+
+async function askFile(client,session,name){
+ return new Promise(resolve=>{const c=new MessageChannel();const finish=v=>{clearTimeout(timer);c.port1.close();resolve(v instanceof Blob?v:null)};const timer=setTimeout(()=>finish(null),1500);c.port1.onmessage=e=>finish(e.data);try{client.postMessage({type:"local-recomp-file",session,name},[c.port2])}catch{finish(null)}});
+}
+async function localFile(request,session,name){
+ const headers=new Headers({"Cross-Origin-Opener-Policy":"same-origin","Cross-Origin-Embedder-Policy":"require-corp","Cross-Origin-Resource-Policy":"same-origin","Cache-Control":"no-store","Accept-Ranges":"bytes"});
+ const error=(code,body)=>new Response(body,{status:code,headers});
+ if(!["GET","HEAD"].includes(request.method))return error(405,null);
+ const clients=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+ const base=new URL(self.registration.scope);
+ const owners=clients.filter(c=>{const u=new URL(c.url);return u.origin===base.origin&&(u.pathname===base.pathname||u.pathname===base.pathname+"index.html")});
+ const candidates=await Promise.all(owners.map(c=>askFile(c,session,name)));const file=candidates.find(Boolean);
+ if(!file)return error(404,null);
+ const types={html:"text/html; charset=utf-8",js:"text/javascript",wasm:"application/wasm",data:"application/octet-stream",iso:"application/octet-stream",css:"text/css",txt:"text/plain"};
+ headers.set("Content-Type",types[name.split(".").pop()]||"application/octet-stream");
+ if(name.endsWith(".html"))headers.set("Content-Security-Policy","default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");
+ const size=file.size;
+ if(request.method==="HEAD"){headers.set("Content-Length",String(size));return new Response(null,{headers});}
+ const range=request.headers.get("Range");
+ if(!range){if(name==="disc.iso")return error(400,null);headers.set("Content-Length",String(size));return new Response(file,{headers});}
+ const m=/^bytes=(\d*)-(\d*)$/.exec(range);
+ const bad=()=>{headers.set("Content-Range","bytes */"+size);return error(416,null)};
+ if(!m||(!m[1]&&!m[2])||!size)return bad();
+ const start=m[1]?Number(m[1]):Math.max(0,size-Number(m[2]));const end=m[1]&&m[2]?Math.min(size-1,Number(m[2])):size-1;
+ if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start)return bad();
+ headers.set("Content-Range","bytes "+start+"-"+end+"/"+size);headers.set("Content-Length",String(end-start+1));return new Response(file.slice(start,end+1),{status:206,headers});
+}
+
 if (typeof window === 'undefined') {
     self.addEventListener("install", () => self.skipWaiting());
     self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -23,6 +51,11 @@ if (typeof window === 'undefined') {
 
     self.addEventListener("fetch", function (event) {
         const r = event.request;
+        const u=new URL(r.url), scope=new URL(self.registration.scope);
+        if(u.origin===scope.origin && u.pathname.startsWith(scope.pathname+'local/')) {
+            const m=/^([a-f0-9-]{36})\/([A-Za-z0-9_.-]+)$/.exec(u.pathname.slice(scope.pathname.length+6));
+            event.respondWith(m?localFile(r,m[1],m[2]):Promise.resolve(new Response(null,{status:404})));return;
+        }
         if (r.cache === "only-if-cached" && r.mode !== "same-origin") {
             return;
         }
