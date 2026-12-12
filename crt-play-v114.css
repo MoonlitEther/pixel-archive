@@ -1,8 +1,8 @@
-/* PIXEL ARCHIVE v1.13 — 06 PLAY: a multi-system emulator living inside the home CRT.
+/* PIXEL ARCHIVE v1.14 — 06 PLAY: a multi-system emulator living inside the home CRT.
    Everything here is scoped under .pa9 / .crt-display.pa9-* so the rest of the site is untouched.
-   v1.13: Sega Saturn added, the FBNeo → MAME switch button, the per-system BIOS row and the
-   dos·psp thread-player link; v1.12's fullscreen (the real Sony tube of the room photograph,
-   scanlines and glass over the live picture) and everything else are unchanged. */
+   v1.14: the small-window picker no longer clips its buttons (portrait phones) and landscape
+   fullscreen keeps a translucent touch pad on both sides; v1.13's Saturn / MAME switch / BIOS
+   row and v1.12's real-tube fullscreen are unchanged. */
 
 /* channel 006 shows its own "CH 006 · MULTI EMULATOR" line: no double OSD on top of it */
 .crt-display.pa9-on .crt-osd { display: none !important; }
@@ -372,7 +372,7 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 }
 
 /* ---------- other-system picker ---------- */
-.pa9-syspick {
+.pa9-syspick, .pa9-guess {
   position: absolute;
   inset: 0;
   z-index: 11;
@@ -385,6 +385,25 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   overflow: auto;
 }
 .pa9-syspick[hidden] { display: none !important; }
+.pa9-guess {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 10px;
+  background: #030b07f2;
+  overflow: auto;
+}
+.pa9-guess[hidden] { display: none !important; }
+.pa9-guess .pa9-note { font-size: 8.5px; line-height: 1.6; color: #b8d6c1; text-align: center; }
+.pa9-guess .pa9-note b { color: #eaffdf; }
+.pa9-guess .pa9-row { justify-content: center; }
+.pa9[data-size="s"] .pa9-guess { padding: 5px 6px; }
+.pa9[data-size="s"] .pa9-guess .pa9-note { font-size: 7px; line-height: 1.45; }
+.pa9[data-size="s"] .pa9-guess .pa9-sp-h { font-size: 9px; }
 .pa9-sp-h { font-size: 10px; font-weight: 800; color: #eaffdf; }
 .pa9-sp-h span { display: block; font-size: 7.5px; font-weight: 500; color: #8fb59c; margin-top: 2px; }
 .pa9-sp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -603,14 +622,14 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 .pa9-help b { color: #b7e2c0; }
 
 /* ---------- size steps while still small (inside the room TV) ---------- */
-.pa9[data-size="s"] .pa9-idle { padding: 5px 7px; gap: 4px; }
-.pa9[data-size="s"] .pa9-k { font-size: 6px; letter-spacing: .9px; gap: 4px; }
-.pa9[data-size="s"] .pa9-k i { width: 4px; height: 4px; }
+.pa9[data-size="s"] .pa9-idle { padding: 4px 6px; gap: 3px; justify-content: flex-start; }
+.pa9[data-size="s"] .pa9-k { display: none; }
 .pa9[data-size="s"] .pa9-h { display: none; }
-.pa9[data-size="s"] .pa9-drop { padding: 3px 4px; gap: 4px; }
+.pa9[data-size="s"] .pa9-drop { padding: 2px 4px; gap: 3px; }
 .pa9[data-size="s"] .pa9-drop-t { display: none; }
-.pa9[data-size="s"] .pa9-btn { font-size: 8px; padding: 3px 6px; min-height: 21px; }
-.pa9[data-size="s"] .pa9-sel { font-size: 7.5px; padding: 2px 2px; max-width: 82px; }
+.pa9[data-size="s"] .pa9-btn { font-size: 8px; padding: 2px 5px; min-height: 19px; }
+.pa9[data-size="s"] .pa9-row { gap: 3px; }
+.pa9[data-size="s"] .pa9-sel { font-size: 7.5px; padding: 1px 2px; max-width: 96px; min-height: 19px; }
 .pa9[data-size="s"] .pa9-syswrap { font-size: 6.5px; gap: 3px; }
 .pa9[data-size="s"] .pa9-samples { display: none; }
 .pa9[data-size="s"] .pa9-note { display: none; }
@@ -809,6 +828,12 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 .crt-display.pa9-faux .pa9-quick { padding: 20px 26px; gap: 8px; }
 .crt-display.pa9-fs .pa9-syspick,
 .crt-display.pa9-faux .pa9-syspick { padding: 20px 26px; gap: 9px; }
+.crt-display.pa9-fs .pa9-guess,
+.crt-display.pa9-faux .pa9-guess { padding: 20px 26px; gap: 9px; }
+.crt-display.pa9-fs .pa9-guess .pa9-note,
+.crt-display.pa9-faux .pa9-guess .pa9-note { font-size: 13px; }
+.crt-display.pa9-fs .pa9-guess .pa9-sp-h,
+.crt-display.pa9-faux .pa9-guess .pa9-sp-h { font-size: 18px; }
 .crt-display.pa9-fs .pa9-sp-h,
 .crt-display.pa9-faux .pa9-sp-h { font-size: 18px; }
 .crt-display.pa9-fs .pa9-sp-h span,
@@ -835,7 +860,8 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   .crt-display.pa9-fs:not(.pa9-play) .pa9-main,
   .crt-display.pa9-faux:not(.pa9-play) .pa9-main { flex: 0 0 50%; }
 }
-/* landscape: one television centred, pad hidden */
+/* landscape: one television centred, pad hidden — except on touch screens, where the
+   phone is turned sideways and there is no keyboard, so the pad rides over the picture */
 @media (orientation: landscape) {
   .crt-display.pa9-fs .pa9-pad,
   .crt-display.pa9-faux .pa9-pad,
@@ -843,6 +869,83 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   .crt-display.pa9-faux .pa9-tools { display: none !important; }
   .crt-display.pa9-fs .pa9-main,
   .crt-display.pa9-faux .pa9-main { flex: 1 1 100%; }
+}
+
+/* landscape + touch: translucent strips on both sides, the picture left clear in the middle */
+@media (orientation: landscape) and (pointer: coarse) {
+  .crt-display.pa9-fs.pa9-play .pa9-pad,
+  .crt-display.pa9-faux.pa9-play .pa9-pad {
+    display: flex !important;
+    position: absolute;
+    inset: 0;
+    flex: none;
+    padding: 0;
+    gap: 0;
+    background: none;
+    border: 0;
+    pointer-events: none;
+    justify-content: flex-start;
+    z-index: 18;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad-head,
+  .crt-display.pa9-faux.pa9-play .pa9-pad-head {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 5px;
+    pointer-events: auto;
+    z-index: 2;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad-head .pa9-sh,
+  .crt-display.pa9-faux.pa9-play .pa9-pad-head .pa9-sh {
+    min-height: 28px;
+    min-width: 48px;
+    padding: 4px 7px;
+    font-size: 8px;
+    background: #0d151bd0;
+    border-color: #566a78aa;
+    box-shadow: 0 3px 10px #0008;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad-body,
+  .crt-display.pa9-faux.pa9-play .pa9-pad-body {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    padding: 0;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-dpad,
+  .crt-display.pa9-faux.pa9-play .pa9-dpad {
+    position: absolute;
+    left: 12px;
+    bottom: 16px;
+    width: min(26vw, 42vh, 148px);
+    pointer-events: auto;
+    opacity: .78;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-face,
+  .crt-display.pa9-faux.pa9-play .pa9-face {
+    position: absolute;
+    right: 12px;
+    bottom: 16px;
+    width: min(26vw, 42vh, 148px);
+    pointer-events: auto;
+    opacity: .78;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-d,
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-d {
+    background: linear-gradient(#2b363fd0, #161e25d0);
+    border-color: #5a6f7dcc;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-f,
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-f {
+    background: radial-gradient(circle at 35% 30%, #d65f5fd0, #7d2b2bd0);
+    border-color: #a05a5acc;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-d[data-on="1"],
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-d[data-on="1"] { background: #4a6b52e0; }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-f[data-on="1"],
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-f[data-on="1"] { background: radial-gradient(circle at 35% 30%, #ffb3b3f0, #c44343f0); }
 }
 body.pa9-lock { overflow: hidden !important; }
 
@@ -903,6 +1006,10 @@ body.pa9-lock { overflow: hidden !important; }
   .crt-display.pa9-faux .pa9-qi { font-size: 10.5px; padding: 3px 7px; gap: 4px; }
   .crt-display.pa9-fs .pa9-qi small,
   .crt-display.pa9-faux .pa9-qi small { font-size: 8px; }
+  .crt-display.pa9-fs .pa9-guess .pa9-note,
+  .crt-display.pa9-faux .pa9-guess .pa9-note { font-size: 10px; }
+  .crt-display.pa9-fs .pa9-guess .pa9-sp-h,
+  .crt-display.pa9-faux .pa9-guess .pa9-sp-h { font-size: 14px; }
   .crt-display.pa9-fs .pa9-qa,
   .crt-display.pa9-faux .pa9-qa { font-size: 9px; padding-top: 3px; }
   .crt-display.pa9-fs .pa9-sp-h,

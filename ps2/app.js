@@ -89,12 +89,12 @@ function validateName(name) {
 
 function messageFor(check) {
   if (check.reason === "cue") {
-    return "Файлы CUE эмулятор не читает. Выберите парный BIN, ISO или CHD.";
+    return "이 에뮬레이터는 .cue 파일을 읽지 않습니다. 같은 이름의 .bin 파일이나 ISO·CHD를 선택해 주세요.";
   }
   if (check.reason === "noext") {
-    return "У файла нет расширения. Нужен ISO, CHD, CSO, ISZ, BIN или ELF.";
+    return "확장자가 없는 파일입니다. ISO · CHD · CSO · ISZ · BIN · ELF 중 하나가 필요합니다.";
   }
-  return `Формат .${check.ext} не поддерживается. Нужен ISO, CHD, CSO, ISZ, BIN или ELF.`;
+  return `.${check.ext} 형식은 지원하지 않습니다. ISO · CHD · CSO · ISZ · BIN · ELF 중 하나를 넣어 주세요.`;
 }
 
 function setStatus(text, kind) {
@@ -124,10 +124,10 @@ function onLog(line) {
   const version = text.match(/Play! - Version\s+(\S+)/);
   if (version) versionEl.textContent = "Play! " + version[1];
   if (text.includes("Failed to start")) {
-    setStatus("Не удалось запустить образ. Подробности в журнале ниже.", "error");
-    showBanner("게임 실행 실패", "Проверьте формат файла и откройте журнал эмулятора.");
+    setStatus("게임 이미지를 시작하지 못했습니다. 아래 실행 로그를 확인해 주세요.", "error");
+    showBanner("게임 실행 실패", "파일 형식을 확인하고 실행 로그를 열어 보세요.");
   } else if (text.includes("Starting")) {
-    setStatus(`Идёт «${currentName}». Можно играть.`, "running");
+    setStatus(`「${currentName}」 실행 중입니다. 이제 플레이할 수 있어요.`, "running");
     hideBanner();
   }
 }
@@ -292,7 +292,7 @@ function pollPads() {
   } else {
     padStateEl.textContent = pad.mapping === "standard"
       ? "게임패드 연결됨"
-      : "게임패드 연결됨, раскладка нестандартная";
+      : "게임패드 연결됨 · 버튼 배열이 표준과 다름";
     for (const [index, code] of Object.entries(PAD_BUTTONS)) {
       const button = pad.buttons[Number(index)];
       const pressed = !!(button && (button.pressed || button.value > 0.4));
@@ -405,21 +405,21 @@ async function bootFile(file) {
   const check = validateName(file.name);
   if (!check.ok) {
     setStatus(messageFor(check), "error");
-    showBanner("Файл не подходит", messageFor(check));
+    showBanner("이 파일은 실행할 수 없습니다", messageFor(check));
     return;
   }
   if (!playModule) {
     pendingFile = file;
     currentName = file.name;
-    setStatus(`Файл «${file.name}» выбран. Ждём готовности эмулятора.`, "pending");
-    showBanner("Образ выбран", "Эмулятор ещё загружается. 게임 실행 начнётся сам.");
+    setStatus(`「${file.name}」 파일을 선택했습니다. 에뮬레이터 준비를 기다리는 중입니다.`, "pending");
+    showBanner("이미지 선택됨", "에뮬레이터를 아직 불러오는 중입니다. 준비되면 게임이 저절로 실행됩니다.");
     return;
   }
   const gen = ++bootGen;
   currentName = file.name;
   releaseAll();
-  setStatus(`게임 실행 «${file.name}»… Первые секунды могут ничего не показывать.`, "pending");
-  showBanner("게임 실행", `«${file.name}». Первые секунды экран может оставаться чёрным.`);
+  setStatus(`「${file.name}」 실행 중… 처음 몇 초는 화면이 비어 있을 수 있습니다.`, "pending");
+  showBanner("게임 실행", `「${file.name}」 · 처음 몇 초는 화면이 검게 보일 수 있습니다.`);
   if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
   }
@@ -441,7 +441,7 @@ async function bootFile(file) {
     }
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
-    setStatus("Не удалось передать образ эмулятору: " + message, "error");
+    setStatus("게임 이미지를 에뮬레이터로 넘기지 못했습니다: " + message, "error");
     showBanner("실행 실패", message);
   }
 }
@@ -457,10 +457,10 @@ function hasWebGL2() {
 
 async function waitForIsolation() {
   if (window.crossOriginIsolated) return;
-  setStatus("Включаем SharedArrayBuffer. Страница один раз перезагрузится.", "pending");
+  setStatus("SharedArrayBuffer를 켜는 중입니다. 페이지가 한 번 새로고침됩니다.", "pending");
   showBanner(
-    "Включаем изоляцию",
-    "Браузеру нужен SharedArrayBuffer. Страница перезагрузится один раз, это нормально."
+    "격리 모드 켜는 중",
+    "브라우저에 SharedArrayBuffer가 필요합니다. 페이지가 한 번 새로고침되며, 정상 동작입니다."
   );
   await new Promise((resolve, reject) => {
     const started = Date.now();
@@ -480,12 +480,12 @@ async function startEmulator() {
   document.documentElement.dataset.emulator = "loading";
   await waitForIsolation();
   if (!hasWebGL2()) {
-    setStatus("Нужен WebGL 2. Обновите браузер или включите аппаратное ускорение.", "error");
-    showBanner("Нет WebGL 2", "Без него эмулятор не может рисовать кадр.");
+    setStatus("WebGL 2가 필요합니다. 브라우저를 최신으로 올리거나 하드웨어 가속을 켜 주세요.", "error");
+    showBanner("WebGL 2 없음", "WebGL 2가 없으면 에뮬레이터가 화면을 그릴 수 없습니다.");
     return;
   }
   setStatus("Play! 코어 로딩 중…", "pending");
-  showBanner("Загружаем эмулятор", "Play! 버전 " + EMULATOR_VERSION + ".");
+  showBanner("에뮬레이터 불러오는 중", "Play! 버전 " + EMULATOR_VERSION + ".");
   const base = new URL("./emulator/", document.baseURI);
   const playUrl = new URL("Play.js?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
   const Play = (await import(playUrl)).default;
@@ -575,9 +575,9 @@ requestAnimationFrame(pollPads);
 
 window.addEventListener("unhandledrejection", (event) => {
   const reason = event.reason && event.reason.message ? event.reason.message : String(event.reason);
-  onLog("Ошибка: " + reason);
+  onLog("오류: " + reason);
   if (document.documentElement.dataset.emulator !== "running") {
-    setStatus("Сбой эмулятора. Подробности в журнале.", "error");
+    setStatus("에뮬레이터 오류입니다. 실행 로그를 확인해 주세요.", "error");
   }
 });
 
@@ -592,9 +592,9 @@ window.__ps2 = {
 startEmulator().catch((err) => {
   const isolation = err && err.message === "isolation-timeout";
   const text = isolation
-    ? "Не удалось включить SharedArrayBuffer. Откройте сайт в актуальном Chrome или Firefox по HTTPS. В приватном режиме сервис-воркер может быть недоступен."
-    : "Не удалось загрузить эмулятор: " + (err && err.message ? err.message : err);
+    ? "SharedArrayBuffer를 켜지 못했습니다. 최신 Chrome이나 Firefox에서 HTTPS로 접속해 주세요. 시크릿 모드에서는 서비스 워커가 막힐 수 있습니다."
+    : "에뮬레이터를 불러오지 못했습니다: " + (err && err.message ? err.message : err);
   setStatus(text, "error");
-  showBanner(isolation ? "Нет SharedArrayBuffer" : "Эмулятор не загрузился", text);
+  showBanner(isolation ? "SharedArrayBuffer 없음" : "에뮬레이터를 불러오지 못했습니다", text);
   onLog(text);
 });

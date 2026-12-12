@@ -265,12 +265,16 @@
     }).catch(function () { return null; });
   }
 
-  /* ---------------- recent roms ---------------- */
+  /* ---------------- recent roms ----------------
+     The 06 PLAY shelf and this player share one IndexedDB store ('roms'), so only the
+     two thread systems may show up here — a Game Boy rom saved on the home CRT used
+     to be listed and then fed to DOSBox. */
   function renderLib() {
     var box = id('pt-lib');
     if (!box) return;
-    if (!st.lib.length) { box.innerHTML = ''; return; }
-    box.innerHTML = '<div class="pt-note">최근에 연 롬 · 이 브라우저에만</div>' + st.lib.slice(0, 6).map(function (r) {
+    var mine = st.lib.filter(function (r) { return r.sys === 'dos' || r.sys === 'psp'; });
+    if (!mine.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="pt-note">최근에 연 롬 (도스·PSP) · 이 브라우저에만</div>' + mine.slice(0, 6).map(function (r) {
       return '<div class="pt-librow"><button type="button" class="pt-btn" data-lib="' + esc(r.id) + '">▶ ' + esc(r.name) +
         '</button><span class="pt-note">' + esc(sysOf(r.sys).ko) + ' · ' + fmt(r.size) + '</span></div>';
     }).join('');
@@ -280,7 +284,9 @@
       return new Promise(function (res) {
         var q = db.transaction('roms', 'readonly').objectStore('roms').getAll();
         q.onsuccess = function () {
-          st.lib = (q.result || []).sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+          st.lib = (q.result || [])
+            .filter(function (r) { return r && SYS[r.sys]; })
+            .sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
           renderLib(); res();
         };
         q.onerror = function () { res(); };

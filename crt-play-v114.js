@@ -1,20 +1,23 @@
-/* PIXEL ARCHIVE v1.13 — 06 PLAY: one CRT in the game room, many systems.
-   v1.13 adds the Sega Saturn core (yabause, no threads needed), hands DOS and PSP
-   to the isolated `play-threads/` player (they are thread-only cores and this page
-   has no COOP/COEP headers), gives FBNeo a one-tap switch to MAME 2003 PLUS for
-   romset mismatches, and takes several files at once (parent rom, BIOS, cue+bin).
-   v1.12's fullscreen — the real Sony tube of the room photograph, scanlines and
-   glass over the live picture — is untouched, as is everything from v1.11
-   (.zip roms unpacked in the browser, Korean boot states, rom shelf, Korean
-   control bar and quick menu). Self-contained: remove the <link>/<script> tags
-   (or `git revert`) and the site is back to the plain home CRT. Roms stay in
+/* PIXEL ARCHIVE v1.14 — 06 PLAY: one CRT in the game room, many systems.
+   v1.14 is the fix pass from the full emulator audit. The rom keeps its real file
+   name all the way into the core (SMS/Mega Drive/Game Gear/PS1/Saturn single files
+   used to arrive without an extension and boot to a black screen), stored (unpacked)
+   zip roms get their data offset from the local header instead of ending up empty,
+   a file whose extension belongs to another system asks before it switches (no more
+   PS1 + .bin quietly turning into Mega Drive), and "실행 중" now waits for the core's
+   first real frame, with a Korean retry card when the content itself fails to load.
+   The DOS/PSP thread player only lists its own roms, the phone portrait picker no
+   longer clips its buttons, and landscape fullscreen keeps a touch pad on the sides.
+   v1.13's Sega Saturn, MAME switch, multi-file roms, and v1.12's real-tube fullscreen
+   with scanlines and glass are untouched. Self-contained: remove the <link>/<script>
+   tags (or `git revert`) and the site is back to the plain home CRT. Roms stay in
    the browser. */
 (function () {
   'use strict';
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.13';
+  var VERSION = 'v1.14';
   var LS_SYS = 'pa9.system';
   var DB_NAME = 'pixel-archive-play';
   var DB_STORE = 'roms';
@@ -71,6 +74,22 @@
   function sysOf(i) { for (var k = 0; k < SYSTEMS.length; k++) if (SYSTEMS[k].id === i) return SYSTEMS[k]; return SYSTEMS[3]; }
   function extOf(n) { var m = /\.([a-z0-9]{1,5})$/i.exec(String(n || '')); return m ? m[1].toLowerCase() : ''; }
   function baseName(n) { return String(n || 'rom').replace(/\.[a-z0-9]{1,5}$/i, '') || 'rom'; }
+  /* the name the core must see: extension kept (genesis_plus_gx and pcsx/yabause
+     pick the content type from the file name). The screen only ever shows baseName. */
+  function fullNameOf(rom) {
+    if (!rom) return 'rom';
+    return rom.fileName || (rom.blob && rom.blob.name) || rom.name || 'rom';
+  }
+  /* A file that arrives without any extension (downloaded roms often lose it) gets the
+     extension of the system it is about to boot, otherwise the core cannot tell what
+     kind of content it is. Disc systems take .iso, DOS takes .exe. */
+  var NOEXT = { psx: 'iso', saturn: 'iso', psp: 'iso', dos: 'exe' };
+  function sysExtName(full, sid) {
+    if (extOf(full)) return full;
+    var sy = sysOf(sid);
+    var e = NOEXT[sy.id] || (sy.exts && sy.exts[0]) || '';
+    return e ? (String(full || 'rom') + '.' + e) : full;
+  }
   function fmtSize(n) {
     if (!n && n !== 0) return '';
     if (n < 1024) return n + ' B';
@@ -79,6 +98,12 @@
   }
   function byExt(ext) { return SYSTEMS.filter(function (s) { return s.exts.indexOf(ext) >= 0; }); }
   function clamp(a, b, c) { return Math.min(Math.max(a, b), c); }
+  /* '로' / '으로' after a Korean word — 플레이스테이션으로, 메가 드라이브로 */
+  function withRo(s) {
+    var t = String(s || ''), c = t.charCodeAt(t.length - 1);
+    if (!(c >= 0xac00 && c <= 0xd7a3)) return t + '로';
+    return t + (((c - 0xac00) % 28) ? '으로' : '로');
+  }
   function isZipName(n) { var e = extOf(n); return e === 'zip' || e === '7z'; }
 
   /* ---------------- watch the home screen ---------------- */
@@ -250,6 +275,7 @@
               '<div class="pa9-q-h"><span>메뉴</span><button type="button" class="pa9-q-x" id="pa9-q-x" aria-label="메뉴 닫기">✕</button></div>' +
               '<button type="button" class="pa9-qi" data-q="resume">▶ 게임 계속하기</button>' +
               '<button type="button" class="pa9-qi" data-q="restart">🔄 처음부터 다시 시작</button>' +
+              '<button type="button" class="pa9-qi" data-q="other">🎛 다른 기종으로 실행</button>' +
               '<button type="button" class="pa9-qi" data-q="save">💾 세이브 저장 <small>Save State</small></button>' +
               '<button type="button" class="pa9-qi" data-q="load">📂 세이브 불러오기 <small>Load State</small></button>' +
               '<button type="button" class="pa9-qi" data-q="sound" id="pa9-q-sound">🔊 소리 켜기 / 끄기</button>' +
@@ -262,6 +288,13 @@
               '<div class="pa9-sp-h">다른 기종으로 실행<span>이 롬을 다른 코어로 실행합니다</span></div>' +
               '<div class="pa9-sp-grid" id="pa9-sp-grid"></div>' +
               '<button type="button" class="pa9-btn" id="pa9-sp-x">닫기</button>' +
+            '</div></div>' +
+            '<div class="pa9-guess" id="pa9-guess" hidden><div class="pa9-q-body sp">' +
+              '<div class="pa9-sp-h">기종 확인<span>확장자가 지금 고른 기종과 달라요</span></div>' +
+              '<p class="pa9-note" id="pa9-guess-t"></p>' +
+              '<div class="pa9-row"><button type="button" class="pa9-btn go" id="pa9-guess-go"></button>' +
+              '<button type="button" class="pa9-btn" id="pa9-guess-cur"></button>' +
+              '<button type="button" class="pa9-btn" id="pa9-guess-x">닫기</button></div>' +
             '</div></div>' +
             '<div class="pa9-caution" id="pa9-caution" hidden>' +
               '<div class="pa9-k"><i></i><span>THREAD CORE</span></div>' +
@@ -380,7 +413,7 @@
       var sid = b.getAttribute('data-sp');
       id('pa9-syspick').hidden = true;
       S.sys = sid;
-      if (S.rom) launch({ sys: sid, name: S.rom.name, blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
+      if (S.rom) launch({ sys: sid, name: S.rom.name, fileName: fullNameOf(S.rom), blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
       else launch({ sys: sid, name: sysOf(sid).en + ' 테스트', url: SAMPLES[0].url }, true);
     });
     id('pa9-caution-close').addEventListener('click', function (e) {
@@ -432,7 +465,7 @@
     if (p) {
       e.stopPropagation();
       var rec = findLib(p.getAttribute('data-lib-play'));
-      if (rec) { closeLib(); launch({ sys: rec.sys, name: rec.name, blob: rec.blob, size: rec.size, id: rec.id }); }
+      if (rec) { closeLib(); launch({ sys: rec.sys, name: rec.name, fileName: rec.full || (rec.blob && rec.blob.name) || rec.name, blob: rec.blob, size: rec.size, id: rec.id }); }
     } else if (d) {
       e.stopPropagation();
       delRom(d.getAttribute('data-lib-del'));
@@ -489,7 +522,7 @@
     try { localStorage.setItem(LS_SYS, sid); } catch (e) {}
     renderSys();
     renderBios();
-    if (relaunch && S.rom && S.rom.sys !== sid) launch({ sys: sid, name: S.rom.name, blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
+    if (relaunch && S.rom && S.rom.sys !== sid) launch({ sys: sid, name: S.rom.name, fileName: fullNameOf(S.rom), blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
   }
 
   function renderSys() {
@@ -584,7 +617,7 @@
       if (zips.length >= 2) {
         var main = zips[0], parent = zips[1];
         status('부모 롬 ' + parent.name + ' 을(를) 함께 넣고 ' + main.name + ' 을 실행합니다 · 롬셋이 맞지 않으면 [MAME로 실행]', true);
-        launch({ sys: cur.id, name: baseName(main.name), blob: main, size: main.size, zipped: true,
+        launch({ sys: cur.id, name: baseName(main.name), fileName: main.name, blob: main, size: main.size, zipped: true,
                  parent: parent, parentName: parent.name });
         return;
       }
@@ -595,7 +628,7 @@
     if (cands.length && !cands.some(function (c) { return c.id === S.sys; })) sid = cands[0].id;
     status('파일 ' + files.length + '개를 하나로 묶어 ' + sysOf(sid).ko + ' 코어로 실행합니다', true);
     zipFiles(files, name).then(function (zip) {
-      launch({ sys: sid, name: baseName(name), blob: zip, size: zip.size });
+      launch({ sys: sid, name: baseName(name), fileName: zip.name || name, blob: zip, size: zip.size });
     }).catch(function (err) {
       status('파일을 묶지 못했습니다 · ' + ((err && err.message) || '다시 시도해 주세요'), true);
     });
@@ -619,17 +652,21 @@
         var cands = z.cands;
         if (cands.length === 1) {
           var e = cands[0];
-          var sid = sidForExt(extOf(e.name));
-          var innerName = baseName(e.name) + '.' + extOf(e.name);
-          var note = '압축 안의 ' + innerName + ' 을(를) 풀어서 ' + sysOf(sid).ko + ' 코어로 실행합니다';
-          if (e.method === 0) {
-            run(new Blob([f.slice(e.dataStart, e.dataStart + e.compSize)]), sid, note, innerName);
-          } else {
-            inflateEntry(f, e).then(function (blob) {
-              if (blob) run(blob, sid, note, innerName);
-              else runAsIs(f, sid, '브라우저가 압축 해제를 지원하지 않아 ZIP 그대로 실행합니다');
-            }).catch(function () { runAsIs(f, sid, '압축을 풀지 못해 ZIP 그대로 실행합니다'); });
-          }
+          var innerExt = extOf(e.name);
+          var innerName = baseName(e.name) + '.' + innerExt;
+          resolveSys(byExt(innerExt), innerExt, function (sid) {
+            var note = '압축 안의 ' + innerName + ' 을(를) 풀어서 ' + sysOf(sid).ko + ' 코어로 실행합니다';
+            if (e.method === 0) {
+              entryDataStart(f, e).then(function (start) {
+                run(new Blob([f.slice(start, start + e.compSize)]), sid, note, innerName);
+              }).catch(function () { runAsIs(f, sid, '압축 위치를 읽지 못해 ZIP 그대로 실행합니다'); });
+            } else {
+              inflateEntry(f, e).then(function (blob) {
+                if (blob) run(blob, sid, note, innerName);
+                else runAsIs(f, sid, '브라우저가 압축 해제를 지원하지 않아 ZIP 그대로 실행합니다');
+              }).catch(function () { runAsIs(f, sid, '압축을 풀지 못해 ZIP 그대로 실행합니다'); });
+            }
+          });
         } else if (cands.length > 1) {
           runAsIs(f, S.sys, '파일 ' + cands.length + '개가 든 ZIP이라 압축 그대로 코어에 넘깁니다 (아케이드 세트용)');
         } else {
@@ -640,21 +677,53 @@
     }
 
     var cands = byExt(ext);
-    if (cands.length) run(f, cands.some(function (c) { return c.id === S.sys; }) ? S.sys : cands[0].id);
-    else run(f, S.sys, '확장자 .' + ext + ' 를 알아보지 못해 ' + sysOf(S.sys).ko + ' 코어로 실행합니다');
+    if (!cands.length) { run(f, S.sys, '확장자 .' + ext + ' 를 알아보지 못해 ' + sysOf(S.sys).ko + ' 코어로 실행합니다'); return; }
+    resolveSys(cands, ext, function (sid) { run(f, sid); });
   }
 
-  function sidForExt(ext) {
-    var c = byExt(ext);
-    return c.length ? c[0].id : S.sys;
+  /* The extension decides which system a rom belongs to. When that is not the system
+     the person picked, do not silently switch cores (PS1 + .bin used to become Mega
+     Drive, PS-EXE used to become DOS): ask, and keep both exits one tap away. */
+  function resolveSys(cands, ext, onPick) {
+    var cur = sysOf(S.sys);
+    if (!cands || !cands.length) { onPick(cur.id); return; }
+    for (var i = 0; i < cands.length; i++) if (cands[i].id === cur.id) { onPick(cur.id); return; }
+    askSys(ext, cands[0], cur, function (sid) { onPick(sid); });
+  }
+
+  function askSys(ext, guess, cur, done) {
+    var box = id('pa9-guess');
+    if (!box) { done(guess.id); return; }
+    var t = id('pa9-guess-t'), g = id('pa9-guess-go'), c = id('pa9-guess-cur'), x = id('pa9-guess-x');
+    if (t) t.innerHTML = '이 파일은 <b>.' + esc(ext) + '</b> 확장자라 <b>' + esc(guess.ko) + '</b> 기종으로 보여요.<br>' +
+      '지금 고른 기종은 <b>' + esc(cur.ko) + '</b>입니다. 어느 기종으로 실행할까요?';
+    if (g) g.textContent = withRo(guess.ko) + ' 실행';
+    if (c) c.textContent = withRo(cur.ko) + ' 실행';
+    box.hidden = false;
+    var onG = function (ev) { ev.stopPropagation(); close(guess.id); };
+    var onC = function (ev) { ev.stopPropagation(); close(cur.id); };
+    var onX = function (ev) { ev.stopPropagation(); close(null); };
+    function close(sid) {
+      box.hidden = true;
+      if (g) g.removeEventListener('click', onG);
+      if (c) c.removeEventListener('click', onC);
+      if (x) x.removeEventListener('click', onX);
+      if (sid) done(sid);
+    }
+    if (g) g.addEventListener('click', onG);
+    if (c) c.addEventListener('click', onC);
+    if (x) x.addEventListener('click', onX);
+    status('기종 확인이 필요합니다 · ' + guess.ko + ' / ' + cur.ko, false);
   }
 
   function runAsIs(file, sid, note) {
-    launch({ sys: sid, name: baseName(file.name), blob: file, size: file.size, zipped: true });
+    var full = sysExtName(file.name || 'rom', sid);
+    launch({ sys: sid, name: baseName(full), fileName: full, blob: file, size: file.size, zipped: true });
     if (note) status(note, false);
   }
   function run(blob, sid, note, name) {
-    launch({ sys: sid, name: baseName(name || blob.name || 'rom'), blob: blob, size: blob.size, unzipped: true });
+    var full = sysExtName(name || blob.name || 'rom', sid);
+    launch({ sys: sid, name: baseName(full), fileName: full, blob: blob, size: blob.size, unzipped: true });
     if (note) status(note, false);
   }
 
@@ -712,8 +781,7 @@
   }
 
   /* local header → data start, then deflate-raw inflate in the browser */
-  function inflateEntry(file, e) {
-    if (!HAS_DECOMP) return Promise.resolve(null);
+  function entryDataStart(file, e) {
     return file.slice(e.localOff, e.localOff + 30).arrayBuffer().then(function (hb) {
       var h = new Uint8Array(hb);
       if (!(h[0] === 0x50 && h[1] === 0x4b && h[2] === 0x03 && h[3] === 0x04)) throw new Error('지역 헤더 오류');
@@ -721,6 +789,12 @@
       var xlen = h[28] | (h[29] << 8);
       var start = e.localOff + 30 + nlen + xlen;
       e.dataStart = start;
+      return start;
+    });
+  }
+  function inflateEntry(file, e) {
+    if (!HAS_DECOMP) return Promise.resolve(null);
+    return entryDataStart(file, e).then(function (start) {
       var comp = file.slice(start, start + e.compSize);
       if (e.method === 0) return new Blob([comp]);
       if (e.method !== 8) throw new Error('지원하지 않는 압축 방식(' + e.method + ')');
@@ -734,10 +808,11 @@
     var url = (inp.value || '').trim();
     if (!url) { status('롬 URL을 입력해 주세요', false); return; }
     if (!/^https?:\/\//i.test(url)) { status('http(s) 주소만 실행할 수 있습니다', false); return; }
-    var ext = extOf(url.split('?')[0]);
+    var fn = url.split('?')[0].split('/').pop() || 'remote-rom';
+    var ext = extOf(fn);
     var cands = byExt(ext);
     var sid = cands.length ? (cands.some(function (c) { return c.id === S.sys; }) ? S.sys : cands[0].id) : S.sys;
-    launch({ sys: sid, name: baseName(url.split('?')[0].split('/').pop() || 'remote-rom'), url: url, remote: true });
+    launch({ sys: sid, name: baseName(fn), fileName: sysExtName(fn, sid), url: url, remote: true });
   }
 
   /* ---------------- emulator ---------------- */
@@ -781,7 +856,7 @@
     if (isFull()) syncFs();
 
     var token = ++S.tok;
-    var payload = { pa9t: 'rom', name: rom.name, core: sys.core, threads: !!(sys.threads && THREADS_OK), url: rom.url || '' };
+    var payload = { pa9t: 'rom', name: rom.name, fileName: fullNameOf(rom), core: sys.core, threads: !!(sys.threads && THREADS_OK), url: rom.url || '' };
     if (bios && bios.blob) { payload.bios = bios.blob; payload.biosName = bios.name || 'bios.bin'; }
     if (rom.parent) { payload.parent = rom.parent; payload.parentName = rom.parentName || 'parent.zip'; }
     var ready;
@@ -827,7 +902,10 @@
       'var MAP={B:0,Y:1,SELECT:2,START:3,UP:4,DOWN:5,LEFT:6,RIGHT:7,A:8,X:9,L:10,R:11,L2:12,R2:13,L3:14,R3:15};' +
       'var put=function(b,d){var e=window.EJS_emulator;if(!e||!e.gameManager)return false;var i=MAP[b];' +
       'if(i==null)return false;try{e.gameManager.simulateInput(0,i,d?1:0);return true}catch(err){return false}};' +
-      'var started=false,objUrl="",booted=false;' +
+      'var started=false,objUrl="",booted=false,contentBad=0;' +
+      // 코어가 컨텐츠를 못 열었는지 알아보는 문구 — 브라운관에 RetroArch 메뉴만 뜨는 경우
+      'var badRe=/failed to load content|content load failed|failed to open content|romset is unknown|unknown romset|failed to load game|not a valid (rom|iso|cd|disc|image)|invalid (rom|iso|cd|disc|image)|failed to start/i;' +
+      '["log","warn","error"].forEach(function(k){var o=console[k];console[k]=function(){try{var m=Array.prototype.join.call(arguments," ");if(badRe.test(m))contentBad=1}catch(e){}return o.apply(console,arguments)}});' +
       'function begin(o){if(booted)return;booted=true;' +
       'if(objUrl){try{URL.revokeObjectURL(objUrl)}catch(e){}objUrl=""}' +
       'var src=o.url||"";' +
@@ -841,7 +919,7 @@
       'window.EJS_player="#game";window.EJS_core=o.core;window.EJS_gameUrl=src;' +
       'window.EJS_pathtodata="' + CDN + '";window.EJS_startOnLoaded=true;' +
       'window.EJS_threads=!!o.threads;window.EJS_color="' + ACCENT + '";' +
-      'window.EJS_volume=0.6;window.EJS_gameName=o.name||"ROM";' +
+      'window.EJS_volume=0.6;window.EJS_gameName=o.fileName||o.name||"ROM";' +
       'window.EJS_defaultOptions={"virtual-gamepad":"disabled"};' +
       'post("stage","에뮬레이터 코어 로딩 중…");' +
       'var s=document.createElement("script");s.src="' + CDN + 'loader.js";' +
@@ -851,9 +929,16 @@
       '}' +
       'function watch(){var n=0;var t=setInterval(function(){' +
       'var e=window.EJS_emulator,c=document.querySelector("#game canvas");' +
-      'if(e&&c&&c.width>0&&!started){started=true;try{e.toggleVirtualGamepad(false)}catch(err){}' +
-      'post("started",c.width+"x"+c.height)}' +
-      'if(++n>1200)clearInterval(t);},250)}' +
+      'if(e&&e.failedToStart&&!started){started=true;clearInterval(t);' +
+      'post("failed","코어가 게임을 시작하지 못했습니다");return}' +
+      // e.started 는 코어가 첫 프레임을 실제로 그렸을 때만 true — 캔버스 크기만 보지 않는다
+      'if(e&&e.started&&c&&c.width>0&&!started){started=true;clearInterval(t);try{e.toggleVirtualGamepad(false)}catch(err){}' +
+      'var dims=c.width+"x"+c.height;if(contentBad){post("failed","코어는 켜졌지만 게임 콘텐츠를 열지 못했습니다");return}' +
+      // 프레임이 그려졌어도 RetroArch 메뉴만 뜨는 경우가 있다: 저장 상태 크기가 0이면 콘텐츠가 없다
+      'setTimeout(function(){var ok=1;try{var si=String(e.gameManager.functions.saveStateInfo()).split("|");ok=(si[2]==="1")?1:0}catch(err){ok=1}' +
+      'post(ok?"started":"nofeed",ok?dims:"게임 콘텐츠가 로드되지 않았습니다");},1300);return}' +
+      'if(++n>1200){clearInterval(t);if(!started)post("failed","코어가 제한 시간 안에 시작되지 않았습니다")}' +
+      '},250)}' +
       'window.addEventListener("message",function(ev){var d=ev.data||{};' +
       'if(d.pa9t==="rom"){begin(d);return}' +
       'if(d.pa9t!=="cmd")return;' +
@@ -898,6 +983,13 @@
     if (d.pa9 === 'hello') { if (S.pending) { postToFrame(S.pending); } return; }
     if (d.pa9 === 'stage') { bootStep(String(det || '')); status(String(det || ''), false); }
     else if (d.pa9 === 'started') { bootDone(det); }
+    else if (d.pa9 === 'nofeed') {
+      bootCheck('게임 화면을 확인해 주세요', '코어는 실행됐지만 게임 콘텐츠를 열지 못한 것 같습니다 · 화면에 RetroArch 메뉴가 보이면 파일·기종·BIOS를 확인해 주세요. [다시 시도]를 누르거나 [다른 기종으로 실행]으로 바꿔 보세요. [닫기]를 누르면 화면을 그대로 볼 수 있습니다.');
+    }
+    else if (d.pa9 === 'failed') {
+      bootFail('게임 화면이 뜨지 않았습니다', (String(det || '코어가 게임을 시작하지 못했습니다')) +
+        ' · [다시 시도]를 누르거나 [다른 기종으로 실행]으로 바꿔 보세요. 롬셋·BIOS·디스크 형식을 확인해 주세요.');
+    }
     else if (d.pa9 === 'error') {
       if (id('pa9-boot') && !id('pa9-boot').hidden) bootFail('게임을 실행하지 못했습니다', String(det || '알 수 없는 오류'));
       else status('에뮬레이터 오류: ' + (det || '알 수 없는 오류'), false);
@@ -974,7 +1066,7 @@
     S.rom = rom; S.sys = sys.id;
     renderSys();
     /* 확장자를 살려서 넘긴다 — 도스 코어는 .exe/.com 을 알아봐야 실행한다 */
-    var fullName = (rom.blob && rom.blob.name) ? rom.blob.name : (rom.name || 'game');
+    var fullName = fullNameOf(rom);
     status(sys.ko + ' · 전용 스레드 플레이어로 엽니다…', true);
     bootShow('전용 플레이어로 이동합니다', sys.ko + ' 코어는 브라우저 스레드(SharedArrayBuffer)가 필요해 전용 화면에서 실행합니다');
     saveHandoff(rom, sys, fullName).then(function () {
@@ -991,7 +1083,7 @@
     if (!rom) return;
     closeQuick(true);
     status('MAME 2003 PLUS 코어로 다시 실행합니다', true);
-    launch({ sys: 'mame', name: rom.name, blob: rom.blob, url: rom.url, size: rom.size, id: rom.id }, true);
+    launch({ sys: 'mame', name: rom.name, fileName: fullNameOf(rom), blob: rom.blob, url: rom.url, size: rom.size, id: rom.id }, true);
   }
 
   function status(text, sticky) {
@@ -1056,6 +1148,11 @@
     clearTimeout(S.bootTimer);
     var b = id('pa9-boot'); if (b) { b.hidden = true; b.classList.remove('fail'); }
   }
+  /* 첫 프레임은 나왔는데 콘텐츠가 없다고 판단된 경우 — "실행 중" 대신 확인 안내 */
+  function bootCheck(title, reason) {
+    bootFail(title, reason);
+    status('게임 화면을 확인해 주세요 · RetroArch 메뉴가 보이면 [다른 기종으로 실행]을 눌러 보세요', false);
+  }
 
   function openSysPick() {
     var p = id('pa9-syspick'); if (!p) return;
@@ -1090,6 +1187,7 @@
   function quickAction(q) {
     if (q === 'resume') { closeQuick(); return; }
     if (q === 'restart') { cmd('restart'); closeQuick(); return; }
+    if (q === 'other') { closeQuick(true); openSysPick(); return; }
     if (q === 'save') { cmd('savestate', { name: (S.rom && S.rom.name) || 'rom' }); closeQuick(); return; }
     if (q === 'load') { loadStateFromDb(); closeQuick(); return; }
     if (q === 'sound') { cmd('sound'); renderSound(); return; }
@@ -1393,7 +1491,7 @@
   function saveRom(rom) {
     if (!rom || !rom.blob) return;
     if (!rom.id) rom.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    var rec = { id: rom.id, name: rom.name, sys: rom.sys, size: rom.size || rom.blob.size || 0, added: Date.now(), blob: rom.blob };
+    var rec = { id: rom.id, name: rom.name, full: fullNameOf(rom), sys: rom.sys, size: rom.size || rom.blob.size || 0, added: Date.now(), blob: rom.blob };
     dbPut(DB_STORE, rec).then(function () {
       renderLib();
       renderCtrl();

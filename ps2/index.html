@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e1116">
   <meta name="description" content="기기에서 PS2 게임을 선택하여 브라우저로 실행합니다.">
-  <title>PIXEL ARCHIVE · PS2</title>
+  <title>PIXEL ARCHIVE · PS2</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23070d09'/%3E%3Crect x='4.5' y='6.5' width='23' height='15' rx='3' fill='%23142a1c' stroke='%23d0f58b' stroke-width='1.6'/%3E%3Cpath d='M10 26h12' stroke='%23d0f58b' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   
   <link rel="stylesheet" href="app.css">
   <script>
@@ -26,9 +26,9 @@
       <p class="note">실험용 웹 에뮬레이터입니다. 모바일 및 고사양 게임은 느리거나 실행되지 않을 수 있습니다.</p>
     </header>
 
-    <section class="panel"><a class="btn" href="../ps2-recomp/">PS2 Web Recomp · 호환성 및 ISO 검사 (실험)</a></section><section id="stage" class="stage" aria-label="Экран игры">
+    <section class="panel"><a class="btn" href="../ps2-recomp/">PS2 Web Recomp · 호환성 및 ISO 검사 (실험)</a></section><section id="stage" class="stage" aria-label="게임 화면">
       <div class="canvas-wrap" id="canvas-wrap">
-        <canvas id="outputCanvas" width="640" height="480" tabindex="-1" aria-label="Изображение игры"></canvas>
+        <canvas id="outputCanvas" width="640" height="480" tabindex="-1" aria-label="게임 화면 출력"></canvas>
         <div class="hud" aria-hidden="true">
           <span id="fps" class="chip">— FPS</span>
           <span id="pad-state" class="chip"></span>
@@ -53,27 +53,27 @@
             </div>
           </div>
           <div class="pad-row">
-            <div class="dpad" aria-label="Крестовина">
-              <button type="button" class="up" data-code="ArrowUp" aria-label="Вверх">▲</button>
-              <button type="button" class="left" data-code="ArrowLeft" aria-label="Влево">◀</button>
-              <button type="button" class="right" data-code="ArrowRight" aria-label="Вправо">▶</button>
-              <button type="button" class="down" data-code="ArrowDown" aria-label="Вниз">▼</button>
+            <div class="dpad" aria-label="방향키">
+              <button type="button" class="up" data-code="ArrowUp" aria-label="위">▲</button>
+              <button type="button" class="left" data-code="ArrowLeft" aria-label="왼쪽">◀</button>
+              <button type="button" class="right" data-code="ArrowRight" aria-label="오른쪽">▶</button>
+              <button type="button" class="down" data-code="ArrowDown" aria-label="아래">▼</button>
             </div>
-            <div class="face" aria-label="Кнопки действий">
-              <button type="button" class="tri" data-code="KeyS" aria-label="Треугольник">△</button>
-              <button type="button" class="sq" data-code="KeyA" aria-label="Квадрат">□</button>
-              <button type="button" class="cir" data-code="KeyX" aria-label="Круг">○</button>
-              <button type="button" class="ex" data-code="KeyZ" aria-label="Крест">×</button>
+            <div class="face" aria-label="동작 버튼">
+              <button type="button" class="tri" data-code="KeyS" aria-label="삼각형">△</button>
+              <button type="button" class="sq" data-code="KeyA" aria-label="네모">□</button>
+              <button type="button" class="cir" data-code="KeyX" aria-label="동그라미">○</button>
+              <button type="button" class="ex" data-code="KeyZ" aria-label="엑스">×</button>
             </div>
           </div>
           <div class="stick-row">
-            <div class="stick" data-stick="left" data-hneg="KeyF" data-hpos="KeyH" data-vneg="KeyT" data-vpos="KeyG" role="application" aria-label="Левый стик">
-              <div class="nub">Л</div>
+            <div class="stick" data-stick="left" data-hneg="KeyF" data-hpos="KeyH" data-vneg="KeyT" data-vpos="KeyG" role="application" aria-label="왼쪽 스틱">
+              <div class="nub">L</div>
             </div>
             <button type="button" class="mini" data-code="Key3" aria-label="L3">L3</button>
             <button type="button" class="mini" data-code="Key0" aria-label="R3">R3</button>
-            <div class="stick" data-stick="right" data-hneg="KeyJ" data-hpos="KeyL" data-vneg="KeyI" data-vpos="KeyK" role="application" aria-label="Правый стик">
-              <div class="nub">П</div>
+            <div class="stick" data-stick="right" data-hneg="KeyJ" data-hpos="KeyL" data-vneg="KeyI" data-vpos="KeyK" role="application" aria-label="오른쪽 스틱">
+              <div class="nub">R</div>
             </div>
           </div>
         </div>
@@ -98,18 +98,18 @@
       <summary>조작 방법</summary>
       <div class="help-grid">
         <table>
-          <caption>Клавиатура</caption>
+          <caption>키보드</caption>
           <thead>
-            <tr><th>Кнопка PS2</th><th>Клавиша</th></tr>
+            <tr><th>PS2 버튼</th><th>키</th></tr>
           </thead>
           <tbody>
-            <tr><td>Крестовина</td><td>Стрелки</td></tr>
-            <tr><td>Левый стик</td><td>F влево, H вправо, T вверх, G вниз</td></tr>
-            <tr><td>Правый стик</td><td>J влево, L вправо, I вверх, K вниз</td></tr>
-            <tr><td>Квадрат □</td><td>A</td></tr>
-            <tr><td>Крест ×</td><td>Z</td></tr>
-            <tr><td>Треугольник △</td><td>S</td></tr>
-            <tr><td>Круг ○</td><td>X</td></tr>
+            <tr><td>방향키</td><td>화살표 키</td></tr>
+            <tr><td>왼쪽 스틱</td><td>F 왼쪽, H 오른쪽, T 위, G 아래</td></tr>
+            <tr><td>오른쪽 스틱</td><td>J 왼쪽, L 오른쪽, I 위, K 아래</td></tr>
+            <tr><td>네모 □</td><td>A</td></tr>
+            <tr><td>엑스 ×</td><td>Z</td></tr>
+            <tr><td>삼각형 △</td><td>S</td></tr>
+            <tr><td>동그라미 ○</td><td>X</td></tr>
             <tr><td>Start</td><td>Enter</td></tr>
             <tr><td>Select</td><td>Backspace</td></tr>
             <tr><td>L1, L2, L3</td><td>1, 2, 3</td></tr>
@@ -117,11 +117,11 @@
           </tbody>
         </table>
         <div class="help-copy">
-          <h2>Геймпад</h2>
-          <p>Подойдёт контроллер, который браузер видит со стандартной раскладкой: нижняя кнопка — крест, правая — круг, левая — квадрат, верхняя — треугольник. Плечи — L1/R1 и L2/R2, кнопки по центру — Select и Start, нажатие стиков — L3 и R3.</p>
-          <h2>Экран</h2>
-          <p>Кнопка «전체 화면» разворачивает картинку вместе с экранным геймпадом. На части телефонов система не даёт настоящий полный экран: тогда страница просто занимает всё окно.</p>
-          <p>Звук включается после первого нажатия. Если образ не стартовал, откройте журнал: туда пишется вывод эмулятора.</p>
+          <h2>게임패드</h2>
+          <p>브라우저가 표준 배열로 인식하는 패드를 쓰면 됩니다: 아래 버튼이 엑스, 오른쪽이 동그라미, 왼쪽이 네모, 위가 삼각형. 어깨 버튼은 L1/R1과 L2/R2, 가운데 버튼은 SELECT와 START, 스틱을 누르면 L3와 R3입니다.</p>
+          <h2>화면</h2>
+          <p>「전체 화면」 버튼은 화면 속 게임패드까지 함께 크게 펼칩니다. 일부 휴대폰에서는 브라우저가 진짜 전체 화면을 막아서, 그때는 페이지가 창 전체를 차지합니다.</p>
+          <p>소리는 첫 터치 뒤에 켜집니다. 게임이 시작되지 않으면 [실행 로그]를 열어 보세요. 에뮬레이터 출력이 거기에 쌓입니다.</p>
         </div>
       </div>
     </details>
@@ -132,8 +132,8 @@
     </details>
 
     <footer class="foot">
-      <p>Загружайте только образы игр, которыми вы владеете легально. В этом сайте нет BIOS и нет игр.</p>
-      <p>Эмулятор — <a href="https://github.com/jpd002/Play-">Play!</a> (Жан-Филип Дежарден), экспериментальная браузерная сборка. Список совместимости: <a href="https://github.com/jpd002/Play-Compatibility/issues">Play-Compatibility</a>. Официальный сайт: <a href="https://purei.org/">purei.org</a>.</p>
+      <p>본인이 정당하게 소유한 게임 이미지 파일만 올려 주세요. 이 사이트에는 BIOS도 게임도 들어 있지 않습니다.</p>
+      <p>에뮬레이터 — <a href="https://github.com/jpd002/Play-">Play!</a> (Jean-Philippe Désjardins) 실험용 브라우저 빌드. 호환성 목록: <a href="https://github.com/jpd002/Play-Compatibility/issues">Play-Compatibility</a>. 공식 사이트: <a href="https://purei.org/">purei.org</a>.</p>
     </footer>
   </div>
   <script type="module" src="app.js"></script>
