@@ -1,10 +1,9 @@
-/* PIXEL ARCHIVE v1.11 — 06 PLAY: one CRT in the game room, many systems.
-   v1.11 builds on v1.09's in-room emulator and fixes what playing on a phone
-   turned up: .zip roms are read (and unpacked in the browser), the rom reaches
-   the emulator iframe as a Blob instead of a parent blob: URL, boot progress
-   and failures are shown in Korean on the tube, fullscreen enlarges the whole
-   television set, the rom shelf sits on the idle screen, and our own Korean
-   control bar / quick menu replace EmulatorJS's English hamburger menu.
+/* PIXEL ARCHIVE v1.12 — 06 PLAY: one CRT in the game room, many systems.
+   v1.12 keeps every v1.11 fix (.zip roms unpacked in the browser, rom Blob over
+   postMessage, Korean boot states, rom shelf, Korean control bar and quick menu)
+   and changes fullscreen: instead of a drawn plastic case, the room photograph
+   itself is enlarged so the real Sony tube fills the view, the live glass sits
+   on that tube's screen, and the homepage's scanlines and glass ride on top.
    Self-contained module: remove the <link>/<script> tags (or `git revert`)
    and the site is back to the plain home CRT. Rom files never leave the browser. */
 (function () {
@@ -12,7 +11,7 @@
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.11';
+  var VERSION = 'v1.12';
   var LS_SYS = 'pa9.system';
   var DB_NAME = 'pixel-archive-play';
   var DB_STORE = 'roms';
@@ -84,7 +83,7 @@
     mo.observe(document.body, { childList: true, subtree: true });
     document.addEventListener('fullscreenchange', syncFs);
     document.addEventListener('webkitfullscreenchange', syncFs);
-    window.addEventListener('resize', function () { tvLayout(); });
+    window.addEventListener('resize', function () { fsLayout(); });
     window.addEventListener('message', onMessage);
     schedule();
   }
@@ -190,7 +189,7 @@
     renderSamples();
     renderLib();
     status('', false);
-    tvLayout();
+    fsLayout();
   }
 
   function sysOptions() {
@@ -203,7 +202,7 @@
     return '' +
     '<div class="pa9-main">' +
       '<div class="pa9-tv" id="pa9-tv">' +
-        '<div class="pa9-tv-shell">' +
+          '<div class="pa9-tube" id="pa9-tube" aria-hidden="true"></div>' +
           '<div class="pa9-box" id="pa9-box">' +
             '<div class="pa9-idle" id="pa9-idle">' +
               '<div class="pa9-k"><i></i><span>CH 006 · MULTI EMULATOR</span></div>' +
@@ -259,12 +258,8 @@
             '</div>' +
             '<div class="pa9-osd" id="pa9-osd" role="status" aria-live="polite"></div>' +
           '</div>' +
-          '<div class="pa9-glass" aria-hidden="true"></div>' +
-        '</div>' +
-        '<div class="pa9-tv-bar" aria-hidden="true">' +
-          '<span class="pa9-tv-left"><span class="pa9-tv-led" id="pa9-tv-led"></span><span class="pa9-tv-brand">PIXEL<span>·</span>ARCHIVE</span></span>' +
-          '<span class="pa9-tv-right"><span class="pa9-tv-slits"></span><span class="pa9-tv-ch">CH 06 PLAY</span><span class="pa9-tv-knob"><i></i><i></i></span></span>' +
-        '</div>' +
+          '<div class="crt-scanlines pa9-scan" aria-hidden="true"></div>' +
+          '<div class="crt-glass pa9-glare" aria-hidden="true"></div>' +
         '<div class="pa9-ctrls" id="pa9-ctrls">' +
           '<button type="button" class="pa9-tb" id="pa9-save" hidden>보관함 저장</button>' +
           '<button type="button" class="pa9-tb" id="pa9-eject" hidden>롬 바꾸기</button>' +
@@ -639,7 +634,7 @@
     try { localStorage.setItem(LS_SYS, sys.id); } catch (e) {}
     renderSys();
     renderCtrl();
-    tvLayoutLater();
+    fsLayoutLater();
 
     var frame = document.createElement('iframe');
     frame.className = 'pa9-frame';
@@ -799,7 +794,7 @@
     bootHide();
     if (S.screen) S.screen.classList.remove('pa9-play');
     renderCtrl();
-    tvLayoutLater();
+    fsLayoutLater();
   }
 
   function eject() {
@@ -859,7 +854,7 @@
     status('실행 중 · ' + (S.rom ? S.rom.name : 'ROM') + (sy ? ' / ' + sy.ko : '') +
       (isFull() ? ' · 아래 터치 패드로 조작하세요' : ' · [전체화면]으로 크게 플레이'), false);
     renderCtrl();
-    tvLayoutLater();
+    fsLayoutLater();
   }
   function hideSoon(el, ms) {
     setTimeout(function () { if (el) el.hidden = true; }, ms);
@@ -984,42 +979,94 @@
     document.body.classList.toggle('pa9-lock', on);
     renderCtrl();
     sizeUp();
-    tvLayout();
+    fsLayout();
   }
 
-  /* size the television case so the picture inside stays exactly 4:3 */
-  function tvLayoutLater() { requestAnimationFrame(function () { tvLayout(); }); }
-  function tvLayout() {
-    var wrap = id('pa9'); if (!wrap) return;
-    var tv = id('pa9-tv'), box = id('pa9-box'), bar = $('.pa9-tv-bar', wrap);
-    var full = isFull();
-    if (box) { box.style.width = ''; box.style.height = ''; }
-    if (tv) { tv.style.width = ''; tv.style.height = ''; tv.style.padding = ''; }
-    if (bar) bar.style.height = '';
-    if (!full || !tv || !box) { sizeUp(); return; }
-    var main = $('.pa9-main', wrap);
-    var r = main ? main.getBoundingClientRect() : { width: 0, height: 0 };
-    var W = r.width, H = r.height;
-    if (!W || !H) return;
-    var s = W * 0.97, bs = 0, tb = 0, bb = 0, i;
-    for (i = 0; i < 6; i++) {
-      bs = clamp(8, s * 0.055, 54);
-      tb = clamp(8, s * 0.045, 40);
-      bb = clamp(32, 0.16 * (s * 0.75), 92);
-      var sw = W * 0.97 - 2 * bs;
-      var sh = (H * 0.96 - tb - bb) / 0.75;
-      var ns = Math.max(120, Math.min(sw, sh));
-      if (Math.abs(ns - s) < 0.6) { s = ns; break; }
-      s = ns;
+  /* ---------------- fullscreen geometry: the real tube in the room photo ----------------
+     The room background is a photograph; everything in it is addressed as a fraction of
+     that photo. scr is the tube's screen, body the whole Sony set around it (measured on
+     the file). In fullscreen the photo is blown up on #screen itself, so the set fills the
+     stage, and the live glass is pinned exactly on scr — the picture stays 4:3 inside it. */
+  var PHOTO = {
+    room: {
+      w: 1439, h: 810,
+      scr:  [0.3822099, 0.2185185, 0.2640723, 0.3086420],
+      body: [0.3488534, 0.1617284, 0.3328699, 0.4703704]
+    },
+    tall: {
+      w: 1024, h: 1536,
+      scr:  [0.2643000, 0.3070500, 0.4752000, 0.2398000],
+      body: [0.2402344, 0.2981771, 0.5253906, 0.3098958]
     }
-    bs = Math.round(bs); tb = Math.round(tb); bb = Math.round(bb);
-    var sw2 = Math.round(s), sh2 = Math.round(s * 0.75);
-    box.style.width = sw2 + 'px';
-    box.style.height = sh2 + 'px';
-    tv.style.width = (sw2 + bs * 2) + 'px';
-    tv.style.height = (sh2 + tb + bb) + 'px';
-    tv.style.padding = tb + 'px ' + bs + 'px ' + bb + 'px';
-    if (bar) bar.style.height = bb + 'px';
+  };
+  var TALL_Q = '(orientation: portrait) and (max-width: 900px)';
+
+  function roomPhotoUrl(el) {
+    var art = el && el.parentElement, n = 0;
+    while (art && n++ < 6) {
+      if ((' ' + (art.className || '') + ' ').indexOf(' room-art ') >= 0) break;
+      art = art.parentElement;
+    }
+    if (!art) return '';
+    var bg = '';
+    try { bg = getComputedStyle(art).backgroundImage || ''; } catch (e) { bg = ''; }
+    return /^url\(/i.test(bg) ? bg : '';
+  }
+
+  function fsLayoutLater() { requestAnimationFrame(function () { fsLayout(); }); }
+  function fsLayout() {
+    var wrap = id('pa9'), s = id('screen'), box = id('pa9-box');
+    if (!wrap || !s || !box) return;
+    var plate = [id('pa9-tube'), $('.pa9-scan', wrap), $('.pa9-glare', wrap)], q;
+    if (!isFull()) {
+      s.style.backgroundImage = '';
+      s.style.backgroundSize = '';
+      s.style.backgroundPosition = '';
+      s.style.backgroundRepeat = '';
+      s.style.backgroundColor = '';
+      box.style.left = box.style.top = box.style.width = box.style.height = '';
+      for (q = 0; q < plate.length; q++) {
+        if (plate[q]) plate[q].style.left = plate[q].style.top = plate[q].style.width = plate[q].style.height = '';
+      }
+      sizeUp();
+      return;
+    }
+    var main = $('.pa9-main', wrap);
+    if (!main) return;
+    var tall = false;
+    try { tall = window.matchMedia(TALL_Q).matches; } catch (e) { tall = false; }
+    var P = tall ? PHOTO.tall : PHOTO.room;
+    var sr = s.getBoundingClientRect(), mr = main.getBoundingClientRect();
+    if (!sr.width || !mr.width) return;
+    var barH = tall ? 38 : 52;
+    var stageW = mr.width, stageH = Math.max(120, mr.height - barH);
+    var ox = mr.left - sr.left, oy = mr.top - sr.top;
+    /* the set itself has to fit the stage; the screen lands wherever the photo puts it */
+    var k = Math.min(stageW * 0.99 / (P.w * P.body[2]), stageH * 0.99 / (P.h * P.body[3]));
+    var iw = P.w * k, ih = P.h * k;
+    var x0 = ox + stageW / 2 - (P.body[0] + P.body[2] / 2) * iw;
+    var y0 = oy + stageH / 2 - (P.body[1] + P.body[3] / 2) * ih;
+    var url = roomPhotoUrl(s);
+    if (url) s.style.backgroundImage = url;
+    s.style.backgroundColor = '#06080b';
+    s.style.backgroundSize = iw.toFixed(1) + 'px ' + ih.toFixed(1) + 'px';
+    s.style.backgroundPosition = x0.toFixed(1) + 'px ' + y0.toFixed(1) + 'px';
+    s.style.backgroundRepeat = 'no-repeat';
+    var gx = x0 + P.scr[0] * iw, gy = y0 + P.scr[1] * ih;
+    var gw = P.scr[2] * iw, gh = P.scr[3] * ih;
+    for (q = 0; q < plate.length; q++) {
+      if (!plate[q]) continue;
+      plate[q].style.left = gx.toFixed(1) + 'px';
+      plate[q].style.top = gy.toFixed(1) + 'px';
+      plate[q].style.width = Math.round(gw) + 'px';
+      plate[q].style.height = Math.round(gh) + 'px';
+    }
+    var bw = gw, bh = gw * 0.75;
+    if (bh > gh) { bh = gh; bw = gh * 4 / 3; }
+    box.style.left = (gx + (gw - bw) / 2).toFixed(1) + 'px';
+    box.style.top = (gy + (gh - bh) / 2).toFixed(1) + 'px';
+    box.style.width = Math.round(bw) + 'px';
+    box.style.height = Math.round(bh) + 'px';
     sizeUp();
   }
 
@@ -1028,7 +1075,10 @@
     var box = id('pa9-box');
     var r = (box || wrap).getBoundingClientRect();
     var w = r.width || 0, h = r.height || 0;
-    var size = (w && w < 260) || (h && h < 200) ? 's' : ((w && w < 460) || (h && h < 340) ? 'm' : 'l');
+    var full = isFull();
+    var size = (w && w < 260) || (h && h < 200) || (full && h && h < 250)
+      ? 's'
+      : ((w && w < 460) || (h && h < 340) ? 'm' : 'l');
     wrap.setAttribute('data-size', size);
   }
 
