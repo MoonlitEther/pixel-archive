@@ -1,0 +1,992 @@
+/* PIXEL ARCHIVE v1.11 — 06 PLAY: a multi-system emulator living inside the home CRT.
+   Everything here is scoped under .pa9 / .crt-display.pa9-* so the rest of the site is untouched.
+   v1.11 adds: the real television case in fullscreen, a Korean control bar and quick
+   menu in place of EmulatorJS's English chrome, boot/failure states, and the rom
+   shelf on the idle screen. */
+
+/* channel 006 shows its own "CH 006 · MULTI EMULATOR" line: no double OSD on top of it */
+.crt-display.pa9-on .crt-osd { display: none !important; }
+
+.crt-display .pa9,
+.pa9 {
+  --pa9-g: #9cfb71;
+  --pa9-g2: #d0f58b;
+  --pa9-dim: #7fa78c;
+  --pa9-line: #35553f;
+  --pa9-bg: #05100b;
+  --tv-bb: 40px;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: radial-gradient(ellipse at 50% 0%, #0d2418 0, #050e09 62%, #030806 100%);
+  color: #cfe9d5;
+  font: 10px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace;
+  overflow: hidden;
+  text-align: left;
+  letter-spacing: .2px;
+}
+.pa9[hidden] { display: none !important; }
+
+/* ---------- top region: the picture ---------- */
+.pa9-main {
+  position: relative;
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+}
+
+/* ---------- the television set (in the room it is only the tube surface) ---------- */
+.pa9-tv {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  min-height: 0;
+}
+.pa9-tv-shell { display: contents; }
+.pa9-tv-bar { display: none; }
+.pa9-glass { display: none; }
+
+.pa9-box {
+  position: relative;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #020604;
+  pointer-events: auto;
+}
+
+/* ---------- top control bar (Korean labels) ---------- */
+.pa9-ctrls {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  pointer-events: auto;
+  left: auto;
+  justify-content: flex-end;
+  z-index: 13;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: calc(100% - 4px);
+}
+.pa9-tb {
+  font: inherit;
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #e3fbe7;
+  background: #04130be6;
+  border: 1px solid #3f6d4d;
+  border-radius: 3px;
+  padding: 3px 5px;
+  min-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  backdrop-filter: blur(2px);
+  -webkit-tap-highlight-color: transparent;
+}
+.pa9-tb:hover { border-color: var(--pa9-g); color: #f4fff2; }
+.pa9-tb:active { transform: translateY(1px); }
+.pa9-tb[hidden] { display: none !important; }
+
+/* ---------- idle / picker ---------- */
+.pa9-idle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  justify-content: center;
+  overflow: auto;
+  background:
+    repeating-linear-gradient(0deg, #04120c 0 2px, #061a11 2px 4px),
+    radial-gradient(ellipse at 50% 32%, #123722 0, #04100a 70%);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pa9-k {
+  color: var(--pa9-g);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.pa9-k i {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--pa9-g);
+  box-shadow: 0 0 7px var(--pa9-g);
+  flex: 0 0 auto;
+}
+.pa9-h {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #e8ffdf;
+  letter-spacing: -0.2px;
+  text-shadow: 0 0 12px #6dff5c40;
+}
+.pa9-h small { display: block; font-size: 8.5px; font-weight: 600; color: var(--pa9-dim); letter-spacing: .4px; margin-top: 3px; }
+.pa9-drop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border: 1px dashed #3d6d4d;
+  border-radius: 3px;
+  padding: 5px 6px;
+  background: #06170f88;
+  transition: border-color .15s, background .15s;
+}
+.pa9-drop.over { border-color: var(--pa9-g2); background: #0d2b19cc; box-shadow: inset 0 0 14px #6dff5c22; }
+.pa9-drop-t { font-size: 8px; color: var(--pa9-dim); }
+.pa9-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pa9-syswrap {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 8px; color: var(--pa9-dim); letter-spacing: .6px;
+}
+.pa9-sel {
+  font: inherit;
+  font-size: 9px;
+  color: #dff7e4;
+  background: #0a1d13;
+  border: 1px solid var(--pa9-line);
+  border-radius: 2px;
+  padding: 4px 4px;
+  max-width: 128px;
+}
+.pa9-btn {
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #d9f2df;
+  background: linear-gradient(#1d3a29, #112218);
+  border: 1px solid #467051;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  padding: 5px 8px;
+  min-height: 26px;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.pa9-btn:hover { border-color: #7ec88f; color: #f0fff0; }
+.pa9-btn:active { transform: translateY(1px); border-bottom-width: 1px; }
+.pa9-btn.go { background: linear-gradient(#8ef06f, #5dbb47); border-color: #c7ffb3; color: #08130a; text-shadow: 0 1px 0 #ffffff55; }
+.pa9-btn.go:hover { color: #04100a; }
+.pa9-btn.lib { border-color: #6f8f4f; color: #eaffc9; background: linear-gradient(#33461f, #1d2a13); }
+.pa9-btn:disabled { opacity: .4; cursor: default; }
+a.pa9-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradient(#1c3342, #101f28); }
+.pa9-samples { display: flex; flex-wrap: wrap; gap: 4px; }
+.pa9-chip {
+  font: inherit; font-size: 8px; font-weight: 700;
+  color: #a9e6b6;
+  background: #0a1f14;
+  border: 1px solid #33543c;
+  border-radius: 999px;
+  padding: 3px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pa9-chip:hover { border-color: var(--pa9-g); color: #e6ffe0; }
+.pa9-chip.go { background: #2f6a3c; border-color: #8ff2a2; color: #f2fff1; }
+.pa9-note { font-size: 7.5px; color: #6c8f78; line-height: 1.35; }
+.pa9-note b { color: #9fd7ac; }
+
+/* ---------- rom shelf on the idle screen ---------- */
+.pa9-ilist {
+  border: 1px solid #24452f;
+  border-radius: 3px;
+  background: #04120b;
+  padding: 5px 6px;
+  max-height: 44%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pa9-ilist[hidden] { display: none !important; }
+.pa9-il-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pa9-il-h { font-size: 7px; letter-spacing: .8px; color: var(--pa9-g2); font-weight: 700; }
+/* the shelf takes over the idle screen instead of scrolling the picker */
+.pa9-idle.lib-open { justify-content: flex-start; }
+.pa9-idle.lib-open > .pa9-k,
+.pa9-idle.lib-open > .pa9-h,
+.pa9-idle.lib-open > .pa9-drop,
+.pa9-idle.lib-open > .pa9-row,
+.pa9-idle.lib-open > .pa9-samples,
+.pa9-idle.lib-open > .pa9-note { display: none !important; }
+.pa9-idle.lib-open > .pa9-ilist { flex: 1 1 auto; max-height: none; }
+
+/* ---------- running picture ---------- */
+.pa9-stage {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  display: flex;
+}
+.pa9-stage[hidden] { display: none !important; }
+.pa9-stage iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #000;
+}
+
+/* ---------- boot / failure on the tube ---------- */
+.pa9-boot {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 14px;
+  background:
+    repeating-linear-gradient(0deg, #030c08 0 2px, #05130d 2px 4px),
+    radial-gradient(ellipse at 50% 40%, #10281a 0, #030a07 72%);
+}
+.pa9-boot[hidden] { display: none !important; }
+.pa9-boot-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  max-width: 92%;
+}
+.pa9-spin {
+  width: 26px; height: 26px;
+  border-radius: 50%;
+  border: 2px solid #2c4c35;
+  border-top-color: var(--pa9-g);
+  animation: pa9spin 1s linear infinite;
+}
+.pa9-boot.fail .pa9-spin { display: none; }
+@keyframes pa9spin { to { transform: rotate(360deg); } }
+.pa9-boot-h {
+  font-size: 13px;
+  font-weight: 800;
+  color: #eaffdf;
+  letter-spacing: -.2px;
+  text-shadow: 0 0 10px #6dff5c33;
+}
+.pa9-boot-t { font-size: 8.5px; color: #93b6a0; line-height: 1.4; }
+.pa9-boot.fail .pa9-boot-h { color: #ffd9c9; }
+.pa9-boot.fail .pa9-boot-t { color: #d9b3a4; }
+.pa9-boot-a { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
+.pa9-boot-a[hidden] { display: none !important; }
+.pa9-boot-x {
+  font: inherit; font-size: 8px; color: #9dc3a9;
+  background: none; border: 0; cursor: pointer;
+  text-decoration: underline;
+  padding: 2px 4px;
+}
+.pa9-boot-x[hidden] { display: none !important; }
+
+/* ---------- Korean quick menu ---------- */
+.pa9-quick {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 6px 8px;
+  background: #030b07d9;
+  overflow: auto;
+}
+.pa9-q-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 560px;
+  max-height: 100%;
+  margin: auto;
+  overflow: auto;
+  padding: 9px 10px;
+  background: #06110be8;
+  border: 1px solid #2b4b37;
+  border-radius: 6px;
+  box-shadow: 0 18px 48px #000a, inset 0 1px 0 #ffffff0f;
+}
+.pa9-q-body.sp { max-width: 520px; }
+.pa9-quick[hidden] { display: none !important; }
+.pa9-q-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: var(--pa9-g2);
+  border-bottom: 1px solid #24452f;
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+}
+.pa9-q-x {
+  font: inherit; font-size: 9px; line-height: 1;
+  color: #cfe9d5; background: #0a1f14;
+  border: 1px solid #3c6a4b; border-radius: 3px;
+  padding: 3px 6px; cursor: pointer;
+}
+.pa9-qi {
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: left;
+  color: #e4f9e8;
+  background: linear-gradient(#16301f, #0b1a11);
+  border: 1px solid #33583f;
+  border-radius: 3px;
+  padding: 6px 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pa9-qi:hover { border-color: var(--pa9-g); color: #f4fff2; }
+.pa9-qi small { font-size: 7px; font-weight: 500; color: #7fa78c; }
+.pa9-qa {
+  font: inherit; font-size: 7.5px; color: #8fb59c;
+  background: none; border: 0; padding: 5px 2px 0;
+  text-align: left; cursor: pointer; text-decoration: underline;
+}
+
+/* ---------- other-system picker ---------- */
+.pa9-syspick {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 8px 10px;
+  background: #030b07e6;
+  overflow: auto;
+}
+.pa9-syspick[hidden] { display: none !important; }
+.pa9-sp-h { font-size: 10px; font-weight: 800; color: #eaffdf; }
+.pa9-sp-h span { display: block; font-size: 7.5px; font-weight: 500; color: #8fb59c; margin-top: 2px; }
+.pa9-sp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+
+/* thread-core notice (DOS / PSP) */
+.pa9-caution {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  background: repeating-linear-gradient(0deg, #150a08 0 2px, #1d0f0b 2px 4px);
+  z-index: 4;
+}
+.pa9-caution[hidden] { display: none !important; }
+.pa9-caution .pa9-h { font-size: 13px; color: #ffd9c9; }
+.pa9-caution .pa9-k { color: #ff9a72; }
+.pa9-caution .pa9-k i { background: #ff9a72; box-shadow: 0 0 7px #ff9a72; }
+.pa9-caution .pa9-note { font-size: 8px; color: #d3ab9c; }
+.pa9-caution .pa9-note b { color: #ffd0bc; }
+
+.pa9-osd {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  padding: 3px 6px;
+  font-size: 8px;
+  line-height: 1.3;
+  color: #b9f5c6;
+  background: linear-gradient(transparent, #020806e6 45%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .2s;
+  z-index: 5;
+  max-height: 60%;
+  overflow: hidden;
+}
+.pa9-osd.show { opacity: 1; }
+
+/* the small ⏏ chip the PIXEL RUNNER hand-off leaves on the CRT */
+.pa9-icon {
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #d8f3de;
+  background: #061a11d9;
+  border: 1px solid #3c6a4b;
+  border-radius: 3px;
+  padding: 4px 5px;
+  min-width: 22px;
+  min-height: 20px;
+  cursor: pointer;
+  backdrop-filter: blur(2px);
+}
+
+/* ---------- bottom: touch gamepad (portrait fullscreen) ---------- */
+.pa9-pad {
+  display: none;
+  flex: 0 0 50%;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 6px;
+  padding: 8px 10px 12px;
+  background: linear-gradient(#0a1710, #040a07 60%, #020604);
+  border-top: 1px solid #23402c;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pa9-pad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pa9-pad-mid { display: flex; gap: 6px; align-items: center; justify-content: center; flex: 1 1 auto; }
+.pa9-sh {
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .5px;
+  color: #d4f0da;
+  background: linear-gradient(#25303a, #151d24);
+  border: 1px solid #566a78;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-height: 38px;
+  min-width: 60px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.pa9-sh.menu { min-width: 52px; font-size: 8px; color: #a9c6b5; }
+.pa9-sh[data-on="1"] { background: linear-gradient(#4d6b52, #2c4132); border-color: var(--pa9-g); color: #f2ffe8; }
+.pa9-pad-body {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 0;
+  padding: 2px 0;
+}
+.pa9-dpad {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 3px;
+  width: min(44vw, 32vh, 190px);
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+}
+.pa9-d {
+  font: inherit;
+  font-size: 12px;
+  color: #dff4e4;
+  background: linear-gradient(#2b363f, #161e25);
+  border: 1px solid #5a6f7d;
+  border-radius: 7px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  padding: 0;
+}
+.pa9-d[data-on="1"] { background: #4a6b52; border-color: var(--pa9-g); }
+.pa9-d.up { grid-area: 1 / 2; }
+.pa9-d.left { grid-area: 2 / 1; }
+.pa9-d.hub { grid-area: 2 / 2; border-radius: 4px; background: #0a1319; border-color: #2c3a44; }
+.pa9-d.right { grid-area: 2 / 3; }
+.pa9-d.down { grid-area: 3 / 2; }
+.pa9-face {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 3px;
+  width: min(46vw, 32vh, 198px);
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+}
+.pa9-f {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff2f2;
+  border: 1px solid #a05a5a;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d65f5f, #7d2b2b);
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  padding: 0;
+  box-shadow: 0 3px 0 #3d1414;
+}
+.pa9-f[data-on="1"] { background: radial-gradient(circle at 35% 30%, #ffb3b3, #c44343); box-shadow: 0 1px 0 #3d1414; transform: translateY(2px); }
+.pa9-f.x { grid-area: 1 / 2; }
+.pa9-f.y { grid-area: 2 / 1; }
+.pa9-f.a { grid-area: 2 / 3; }
+.pa9-f.b { grid-area: 3 / 2; }
+
+/* ---------- bottom: tools (portrait fullscreen, no game yet) ---------- */
+.pa9-tools {
+  display: none;
+  flex: 0 0 50%;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px 12px;
+  background: linear-gradient(#0a1710, #040a07);
+  border-top: 1px solid #23402c;
+  gap: 7px;
+  flex-direction: column;
+  -webkit-overflow-scrolling: touch;
+}
+.pa9-t-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pa9-t-head b { font-size: 10px; color: var(--pa9-g2); letter-spacing: .6px; }
+.pa9-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.pa9-gsys {
+  font: inherit;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #c6e3cd;
+  background: #0c1e14;
+  border: 1px solid #315139;
+  border-radius: 3px;
+  padding: 5px 3px;
+  cursor: pointer;
+  min-height: 34px;
+  line-height: 1.2;
+  -webkit-tap-highlight-color: transparent;
+}
+.pa9-gsys small { display: block; font-size: 6.5px; font-weight: 500; color: #6f9a7c; margin-top: 1px; }
+.pa9-gsys[aria-pressed="true"] { border-color: var(--pa9-g); background: #17351f; color: #eaffdf; }
+.pa9-row2 { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.pa9-url-row { display: flex; gap: 4px; }
+.pa9-url-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: 9px;
+  color: #dff7e4;
+  background: #07150e;
+  border: 1px solid var(--pa9-line);
+  border-radius: 2px;
+  padding: 5px 6px;
+}
+.pa9-lib { display: flex; flex-direction: column; gap: 3px; }
+.pa9-librow { display: flex; align-items: center; gap: 5px; font-size: 9px; color: #c9e3d0; padding: 3px 4px; border-radius: 3px; background: #ffffff06; }
+.pa9-librow + .pa9-librow { margin-top: 2px; }
+.pa9-librow b { font-weight: 700; color: #e4f7e8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+.pa9-librow .pa9-chip { flex: 0 0 auto; }
+.pa9-help { font-size: 8px; color: #7fa78c; line-height: 1.5; }
+.pa9-help b { color: #b7e2c0; }
+
+/* ---------- size steps while still small (inside the room TV) ---------- */
+.pa9[data-size="s"] .pa9-idle { padding: 5px 7px; gap: 4px; }
+.pa9[data-size="s"] .pa9-k { font-size: 6px; letter-spacing: .9px; gap: 4px; }
+.pa9[data-size="s"] .pa9-k i { width: 4px; height: 4px; }
+.pa9[data-size="s"] .pa9-h { display: none; }
+.pa9[data-size="s"] .pa9-drop { padding: 3px 4px; gap: 4px; }
+.pa9[data-size="s"] .pa9-drop-t { display: none; }
+.pa9[data-size="s"] .pa9-btn { font-size: 8px; padding: 3px 6px; min-height: 21px; }
+.pa9[data-size="s"] .pa9-sel { font-size: 7.5px; padding: 2px 2px; max-width: 82px; }
+.pa9[data-size="s"] .pa9-syswrap { font-size: 6.5px; gap: 3px; }
+.pa9[data-size="s"] .pa9-samples { display: none; }
+.pa9[data-size="s"] .pa9-note { display: none; }
+.pa9[data-size="s"] .pa9-tb { font-size: 6.5px; padding: 2px 4px; min-height: 16px; }
+.pa9[data-size="s"] .pa9-osd { font-size: 6.5px; }
+.pa9[data-size="s"] .pa9-caution { padding: 5px 7px; gap: 4px; }
+.pa9[data-size="s"] .pa9-caution .pa9-h { font-size: 9px; }
+.pa9[data-size="s"] .pa9-caution .pa9-note { display: block; font-size: 6px; line-height: 1.3; }
+.pa9[data-size="s"] .pa9-ilist { max-height: 50%; }
+.pa9[data-size="s"] .pa9-boot-h { font-size: 9px; }
+.pa9[data-size="s"] .pa9-boot-t { font-size: 6.5px; }
+.pa9[data-size="s"] .pa9-quick { padding: 5px 7px; gap: 3px; }
+.pa9[data-size="s"] .pa9-qi { font-size: 7px; padding: 4px 5px; }
+
+.pa9[data-size="m"] .pa9-h { font-size: 13px; }
+.pa9[data-size="m"] .pa9-k { font-size: 7px; }
+
+/* ---------- fullscreen: the whole television set, picture exactly 4:3 ---------- */
+.crt-display.pa9-fs,
+.crt-display.pa9-faux {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  clip-path: none !important;
+  background: #0b0c0e !important;
+  z-index: 2147483000;
+  filter: none !important;
+  box-shadow: none !important;
+}
+.crt-display.pa9-fs .crt-glass,
+.crt-display.pa9-faux .crt-glass,
+.crt-display.pa9-fs .crt-off-effect,
+.crt-display.pa9-faux .crt-off-effect { display: none !important; }
+.crt-display.pa9-fs .crt-osd,
+.crt-display.pa9-faux .crt-osd { z-index: 7; font-size: 13px; left: 12px; top: 10px; }
+.crt-display.pa9-fs .pa9,
+.crt-display.pa9-faux .pa9 {
+  font-size: 13px;
+  background: radial-gradient(ellipse at 50% 8%, #1b1d20 0, #0c0d0f 58%, #060708 100%);
+}
+
+/* the case itself: thick dark-grey plastic, rounded tube bezel, drop shadow */
+.crt-display.pa9-fs .pa9-tv,
+.crt-display.pa9-faux .pa9-tv {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  pointer-events: auto;
+  border-radius: 22px;
+  background:
+    linear-gradient(158deg, #4b4e54 0%, #383b41 26%, #2a2d32 58%, #202327 82%, #17191c 100%);
+  box-shadow:
+    inset 0 2px 0 #74797f,
+    inset 0 -4px 0 #101215,
+    inset 2px 0 0 #5c6068,
+    inset -2px 0 0 #26292e,
+    0 30px 80px #000d,
+    0 8px 20px #0009;
+}
+.crt-display.pa9-fs .pa9-tv::before,
+.crt-display.pa9-faux .pa9-tv::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, #ffffff12, transparent 12%, transparent 88%, #00000038),
+    radial-gradient(120% 60% at 20% 0%, #ffffff18, transparent 55%);
+  pointer-events: none;
+}
+.crt-display.pa9-fs .pa9-tv-shell,
+.crt-display.pa9-faux .pa9-tv-shell {
+  display: block;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 16px;
+  background: #0a0b0c;
+  box-shadow:
+    inset 0 0 0 3px #111316,
+    inset 0 0 26px #000,
+    0 0 0 1px #07080a,
+    0 3px 10px #000a;
+  overflow: hidden;
+}
+.crt-display.pa9-fs .pa9-box,
+.crt-display.pa9-faux .pa9-box {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: inset 0 0 34px #000c, inset 0 0 4px #000;
+}
+/* curved glass: a soft reflection over the picture, never over the controls */
+.crt-display.pa9-fs .pa9-glass,
+.crt-display.pa9-faux .pa9-glass {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    radial-gradient(96% 70% at 18% -8%, #ffffff22, #ffffff0a 38%, transparent 58%),
+    radial-gradient(70% 60% at 92% 108%, #ffffff0e, transparent 62%),
+    linear-gradient(112deg, transparent 52%, #ffffff12 58%, transparent 64%);
+  box-shadow: inset 0 0 46px #000000a8;
+}
+
+/* the TV's bottom frame: power LED, brand, speaker slits, channel label, knobs */
+.crt-display.pa9-fs .pa9-tv-bar,
+.crt-display.pa9-faux .pa9-tv-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: var(--tv-bb);
+  padding: 0 4px;
+  pointer-events: none;
+}
+.pa9-tv-left, .pa9-tv-right { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.pa9-tv-led {
+  width: 9px; height: 9px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d6ffc0, #4be33a 45%, #178c14 100%);
+  box-shadow: 0 0 10px #4bff3a, 0 0 3px #ccffbb inset;
+  flex: 0 0 auto;
+}
+.pa9-tv-brand {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  color: #b7bcc4;
+  text-shadow: 0 1px 0 #00000080;
+  white-space: nowrap;
+}
+.pa9-tv-brand span { color: #7e858e; }
+.pa9-tv-slits {
+  width: 46px;
+  height: 12px;
+  background: repeating-linear-gradient(90deg, #14161a 0 2px, #3a3e45 2px 4px);
+  border-radius: 2px;
+  opacity: .85;
+}
+.pa9-tv-ch {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: #8fe07c;
+  text-shadow: 0 0 8px #52ff3a55;
+  white-space: nowrap;
+}
+.pa9-tv-knob { display: inline-flex; gap: 6px; }
+.pa9-tv-knob i {
+  width: 15px; height: 15px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5f646c, #232629 70%);
+  box-shadow: inset 0 1px 0 #8b9098, 0 1px 2px #000;
+}
+
+/* our Korean control bar rides on the TV's bottom frame in fullscreen */
+.crt-display.pa9-fs .pa9-ctrls,
+.crt-display.pa9-faux .pa9-ctrls {
+  top: auto;
+  left: 50%;
+  right: auto;
+  bottom: 0;
+  transform: translateX(-50%);
+  height: var(--tv-bb);
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  max-width: calc(100% - 260px);
+  z-index: 13;
+}
+.crt-display.pa9-fs .pa9-tb,
+.crt-display.pa9-faux .pa9-tb {
+  font-size: 10px;
+  padding: 5px 8px;
+  min-height: 26px;
+  border-color: #5b6068;
+  background: linear-gradient(#3a3e45, #24272b);
+  color: #e8ecf0;
+  box-shadow: 0 1px 0 #00000066, inset 0 1px 0 #ffffff1f;
+}
+.crt-display.pa9-fs .pa9-tb:hover,
+.crt-display.pa9-faux .pa9-tb:hover { border-color: var(--pa9-g); color: #f4fff2; }
+
+/* fullscreen contents scale up, the picture keeps its 4:3 */
+.crt-display.pa9-fs .pa9-idle,
+.crt-display.pa9-faux .pa9-idle { padding: 16px 20px; gap: 10px; }
+.crt-display.pa9-fs .pa9-k,
+.crt-display.pa9-faux .pa9-k { font-size: 11px; letter-spacing: 2px; }
+.crt-display.pa9-fs .pa9-h,
+.crt-display.pa9-faux .pa9-h { font-size: 24px; }
+.crt-display.pa9-fs .pa9-h small,
+.crt-display.pa9-faux .pa9-h small { font-size: 11px; }
+.crt-display.pa9-fs .pa9-btn,
+.crt-display.pa9-faux .pa9-btn { font-size: 13px; padding: 9px 13px; min-height: 40px; }
+.crt-display.pa9-fs .pa9-sel,
+.crt-display.pa9-faux .pa9-sel { font-size: 12px; padding: 8px 6px; max-width: 190px; }
+.crt-display.pa9-fs .pa9-syswrap,
+.crt-display.pa9-faux .pa9-syswrap { font-size: 10px; }
+.crt-display.pa9-fs .pa9-drop,
+.crt-display.pa9-faux .pa9-drop { padding: 9px 10px; gap: 10px; }
+.crt-display.pa9-fs .pa9-drop-t,
+.crt-display.pa9-faux .pa9-drop-t { font-size: 11px; }
+.crt-display.pa9-fs .pa9-chip,
+.crt-display.pa9-faux .pa9-chip { font-size: 11px; padding: 6px 11px; }
+.crt-display.pa9-fs .pa9-note,
+.crt-display.pa9-faux .pa9-note { font-size: 10px; }
+.crt-display.pa9-fs .pa9-osd,
+.crt-display.pa9-faux .pa9-osd { font-size: 11px; padding: 5px 9px; }
+.crt-display.pa9-fs .pa9-boot-h,
+.crt-display.pa9-faux .pa9-boot-h { font-size: 24px; }
+.crt-display.pa9-fs .pa9-boot-t,
+.crt-display.pa9-faux .pa9-boot-t { font-size: 12px; }
+.crt-display.pa9-fs .pa9-spin,
+.crt-display.pa9-faux .pa9-spin { width: 44px; height: 44px; border-width: 3px; }
+.crt-display.pa9-fs .pa9-qi,
+.crt-display.pa9-faux .pa9-qi { font-size: 15px; padding: 11px 13px; }
+.crt-display.pa9-fs .pa9-qi small,
+.crt-display.pa9-faux .pa9-qi small { font-size: 11px; }
+.crt-display.pa9-fs .pa9-q-h,
+.crt-display.pa9-faux .pa9-q-h { font-size: 13px; }
+.crt-display.pa9-fs .pa9-q-x,
+.crt-display.pa9-faux .pa9-q-x { font-size: 13px; padding: 6px 9px; }
+.crt-display.pa9-fs .pa9-qa,
+.crt-display.pa9-faux .pa9-qa { font-size: 11px; }
+.crt-display.pa9-fs .pa9-quick,
+.crt-display.pa9-faux .pa9-quick { padding: 20px 26px; gap: 8px; }
+.crt-display.pa9-fs .pa9-syspick,
+.crt-display.pa9-faux .pa9-syspick { padding: 20px 26px; gap: 9px; }
+.crt-display.pa9-fs .pa9-sp-h,
+.crt-display.pa9-faux .pa9-sp-h { font-size: 18px; }
+.crt-display.pa9-fs .pa9-sp-h span,
+.crt-display.pa9-faux .pa9-sp-h span { font-size: 11px; }
+.crt-display.pa9-fs .pa9-gsys,
+.crt-display.pa9-faux .pa9-gsys { font-size: 12px; padding: 9px 5px; min-height: 50px; }
+.crt-display.pa9-fs .pa9-gsys small,
+.crt-display.pa9-faux .pa9-gsys small { font-size: 9px; }
+.crt-display.pa9-fs .pa9-librow,
+.crt-display.pa9-faux .pa9-librow { font-size: 12px; }
+.crt-display.pa9-fs .pa9-il-h,
+.crt-display.pa9-faux .pa9-il-h { font-size: 9px; }
+.crt-display.pa9-fs .pa9-ilist,
+.crt-display.pa9-faux .pa9-ilist { max-height: 40%; padding: 8px 10px; gap: 5px; }
+
+/* portrait: TV on top, controls underneath — the picture is never covered */
+@media (orientation: portrait) {
+  .crt-display.pa9-fs.pa9-play .pa9-main,
+  .crt-display.pa9-faux.pa9-play .pa9-main { flex: 0 0 50%; }
+  .crt-display.pa9-fs.pa9-play .pa9-pad,
+  .crt-display.pa9-faux.pa9-play .pa9-pad { display: flex; }
+  .crt-display.pa9-fs:not(.pa9-play) .pa9-tools,
+  .crt-display.pa9-faux:not(.pa9-play) .pa9-tools { display: flex; }
+  .crt-display.pa9-fs:not(.pa9-play) .pa9-main,
+  .crt-display.pa9-faux:not(.pa9-play) .pa9-main { flex: 0 0 50%; }
+}
+/* landscape: one television centred, pad hidden */
+@media (orientation: landscape) {
+  .crt-display.pa9-fs .pa9-pad,
+  .crt-display.pa9-faux .pa9-pad,
+  .crt-display.pa9-fs .pa9-tools,
+  .crt-display.pa9-faux .pa9-tools { display: none !important; }
+  .crt-display.pa9-fs .pa9-main,
+  .crt-display.pa9-faux .pa9-main { flex: 1 1 100%; }
+}
+body.pa9-lock { overflow: hidden !important; }
+
+/* narrow TVs: drop the plastic brand/slits/knobs so the Korean bar fits */
+@media (max-width: 700px) {
+  .crt-display.pa9-fs .pa9-tv-brand,
+  .crt-display.pa9-faux .pa9-tv-brand,
+  .crt-display.pa9-fs .pa9-tv-slits,
+  .crt-display.pa9-faux .pa9-tv-slits,
+  .crt-display.pa9-fs .pa9-tv-knob,
+  .crt-display.pa9-faux .pa9-tv-knob { display: none; }
+  .crt-display.pa9-fs .pa9-ctrls,
+  .crt-display.pa9-faux .pa9-ctrls { max-width: calc(100% - 40px); }
+  .crt-display.pa9-fs .pa9-tb,
+  .crt-display.pa9-faux .pa9-tb { font-size: 9px; padding: 4px 6px; min-height: 22px; }
+  .crt-display.pa9-fs .pa9-tv-bar,
+  .crt-display.pa9-faux .pa9-tv-bar { left: 10px; right: 10px; padding: 0 2px; }
+  .crt-display.pa9-fs .pa9-tv-ch,
+  .crt-display.pa9-faux .pa9-tv-ch { font-size: 8px; letter-spacing: 1px; }
+}
+
+/* the tube's picker scales with the glass: a phone-sized set, then a mid set */
+.crt-display.pa9-fs .pa9-idle,
+.crt-display.pa9-faux .pa9-idle { align-items: center; }
+.crt-display.pa9-fs .pa9-idle.lib-open,
+.crt-display.pa9-faux .pa9-idle.lib-open { align-items: stretch; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-idle,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-idle { padding: 10px 12px; gap: 6px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-k,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-k { font-size: 9px; letter-spacing: 1.4px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-h,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-h { font-size: 18px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-h small,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-h small { font-size: 9px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-btn,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-btn { font-size: 10.5px; padding: 6px 9px; min-height: 30px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-sel,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-sel { font-size: 10px; padding: 5px 4px; max-width: 150px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-syswrap,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-syswrap { font-size: 9px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-drop,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-drop { padding: 6px 8px; gap: 7px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-drop-t,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-drop-t { font-size: 9.5px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-chip,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-chip { font-size: 9px; padding: 4px 8px; }
+.crt-display.pa9-fs .pa9[data-size="m"] .pa9-note,
+.crt-display.pa9-faux .pa9[data-size="m"] .pa9-note { font-size: 8.5px; }
+.crt-display.pa9-fs .pa9[data-size="s"] .pa9-idle,
+.crt-display.pa9-faux .pa9[data-size="s"] .pa9-idle { padding: 6px 8px; gap: 4px; }
+.crt-display.pa9-fs .pa9[data-size="s"] .pa9-k,
+.crt-display.pa9-faux .pa9[data-size="s"] .pa9-k { font-size: 7.5px; }
+.crt-display.pa9-fs .pa9[data-size="s"] .pa9-btn,
+.crt-display.pa9-faux .pa9[data-size="s"] .pa9-btn { font-size: 9px; padding: 4px 7px; min-height: 24px; }
+.crt-display.pa9-fs .pa9[data-size="s"] .pa9-sel,
+.crt-display.pa9-faux .pa9[data-size="s"] .pa9-sel { font-size: 8.5px; padding: 3px 3px; max-width: 120px; }
+.crt-display.pa9-fs .pa9[data-size="s"] .pa9-tb,
+.crt-display.pa9-faux .pa9[data-size="s"] .pa9-tb { font-size: 8px; padding: 3px 5px; min-height: 18px; }
+
+/* portrait phones: the menu card must fit the tube without clipping */
+@media (orientation: portrait) and (max-width: 520px) {
+  .crt-display.pa9-fs .pa9-q-body,
+  .crt-display.pa9-faux .pa9-q-body { padding: 6px 8px; gap: 3px; }
+  .crt-display.pa9-fs .pa9-q-h,
+  .crt-display.pa9-faux .pa9-q-h { font-size: 10px; padding-bottom: 2px; }
+  .crt-display.pa9-fs .pa9-q-x,
+  .crt-display.pa9-faux .pa9-q-x { font-size: 11px; padding: 3px 6px; }
+  .crt-display.pa9-fs .pa9-qi,
+  .crt-display.pa9-faux .pa9-qi { font-size: 10.5px; padding: 3px 7px; gap: 4px; }
+  .crt-display.pa9-fs .pa9-qi small,
+  .crt-display.pa9-faux .pa9-qi small { font-size: 8px; }
+  .crt-display.pa9-fs .pa9-qa,
+  .crt-display.pa9-faux .pa9-qa { font-size: 9px; padding-top: 3px; }
+  .crt-display.pa9-fs .pa9-sp-h,
+  .crt-display.pa9-faux .pa9-sp-h { font-size: 14px; }
+  .crt-display.pa9-fs .pa9-gsys,
+  .crt-display.pa9-faux .pa9-gsys { font-size: 10px; min-height: 38px; padding: 5px 3px; }
+  .crt-display.pa9-fs .pa9-gsys small,
+  .crt-display.pa9-faux .pa9-gsys small { font-size: 8px; }
+  .crt-display.pa9-fs .pa9-boot-h,
+  .crt-display.pa9-faux .pa9-boot-h { font-size: 17px; }
+  .crt-display.pa9-fs .pa9-boot-t,
+  .crt-display.pa9-faux .pa9-boot-t { font-size: 10px; }
+  .crt-display.pa9-fs .pa9-spin,
+  .crt-display.pa9-faux .pa9-spin { width: 32px; height: 32px; }
+}
+
+/* very short portrait screens: keep both halves usable */
+@media (orientation: portrait) and (max-height: 620px) {
+  .crt-display.pa9-fs.pa9-play .pa9-pad,
+  .crt-display.pa9-faux.pa9-play .pa9-pad { padding: 5px 8px 8px; gap: 4px; }
+  .crt-display.pa9-fs.pa9-play .pa9-dpad,
+  .crt-display.pa9-faux.pa9-play .pa9-dpad,
+  .crt-display.pa9-fs.pa9-play .pa9-face,
+  .crt-display.pa9-faux.pa9-play .pa9-face { width: min(38vw, 26vh, 132px); }
+  .crt-display.pa9-fs .pa9-sh,
+  .crt-display.pa9-faux .pa9-sh { min-height: 32px; padding: 5px 7px; }
+}

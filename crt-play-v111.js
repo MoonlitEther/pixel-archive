@@ -1,0 +1,1220 @@
+/* PIXEL ARCHIVE v1.11 — 06 PLAY: one CRT in the game room, many systems.
+   v1.11 builds on v1.09's in-room emulator and fixes what playing on a phone
+   turned up: .zip roms are read (and unpacked in the browser), the rom reaches
+   the emulator iframe as a Blob instead of a parent blob: URL, boot progress
+   and failures are shown in Korean on the tube, fullscreen enlarges the whole
+   television set, the rom shelf sits on the idle screen, and our own Korean
+   control bar / quick menu replace EmulatorJS's English hamburger menu.
+   Self-contained module: remove the <link>/<script> tags (or `git revert`)
+   and the site is back to the plain home CRT. Rom files never leave the browser. */
+(function () {
+  'use strict';
+
+  var CDN = 'https://cdn.emulatorjs.org/stable/data/';
+  var ACCENT = '#d0f58b';
+  var VERSION = 'v1.11';
+  var LS_SYS = 'pa9.system';
+  var DB_NAME = 'pixel-archive-play';
+  var DB_STORE = 'roms';
+  var DB_STATES = 'states';
+  var THREADS_OK = (typeof SharedArrayBuffer === 'function');
+  var HAS_DECOMP = (typeof DecompressionStream === 'function');
+
+  /* Core names verified against https://cdn.emulatorjs.org/stable/data/cores/ */
+  var SYSTEMS = [
+    { id: 'arcade', core: 'fbneo',            ko: '아케이드',        en: 'ARCADE / FBNeo',      exts: ['zip', '7z'],                        hint: 'FBNeo · 게임별 .zip 세트' },
+    { id: 'mame',   core: 'mame2003_plus',    ko: '아케이드 MAME',   en: 'MAME 2003 PLUS',      exts: ['zip'],                              hint: 'MAME 2003+ · 구형 세트' },
+    { id: 'neogeo', core: 'fbneo',            ko: '네오지오',        en: 'NEO GEO AES / MVS',   exts: ['zip'],                              hint: 'AES·MVS · 게임별 .zip' },
+    { id: 'nes',    core: 'fceumm',           ko: '패미컴',          en: 'FAMICOM / NES',       exts: ['nes', 'fds', 'unf', 'unif'],        hint: '.nes · .fds' },
+    { id: 'snes',   core: 'snes9x',           ko: '슈퍼 패미컴',     en: 'SUPER FAMICOM',       exts: ['sfc', 'smc', 'swc', 'fig'],         hint: '.sfc · .smc' },
+    { id: 'md',     core: 'genesis_plus_gx',  ko: '메가 드라이브',   en: 'MEGA DRIVE',          exts: ['md', 'gen', 'smd', 'bin'],          hint: '.md · .gen · .bin' },
+    { id: 'sms',    core: 'genesis_plus_gx',  ko: '마스터 시스템',   en: 'MASTER SYSTEM / GG',  exts: ['sms', 'gg'],                        hint: '.sms · .gg (게임기어)' },
+    { id: 'gb',     core: 'gambatte',         ko: '게임보이',        en: 'GAME BOY / COLOR',    exts: ['gb', 'gbc', 'sgb'],                 hint: '.gb · .gbc' },
+    { id: 'gba',    core: 'mgba',             ko: '게임보이 어드밴스', en: 'GAME BOY ADVANCE',  exts: ['gba'],                              hint: '.gba' },
+    { id: 'ngp',    core: 'mednafen_ngp',     ko: '네오지오 포켓',   en: 'NEO GEO POCKET / C',  exts: ['ngp', 'ngc'],                       hint: '.ngp · .ngc' },
+    { id: 'ws',     core: 'mednafen_wswan',   ko: '원더스완',        en: 'WONDER SWAN / COLOR', exts: ['ws', 'wsc'],                        hint: '.ws · .wsc' },
+    { id: 'pce',    core: 'mednafen_pce',     ko: 'PC 엔진',         en: 'PC ENGINE',           exts: ['pce', 'sgx'],                       hint: '.pce · .sgx' },
+    { id: 'n64',    core: 'mupen64plus_next', ko: '닌텐도 64',       en: 'NINTENDO 64',         exts: ['z64', 'n64', 'v64'],                hint: '.z64 · .n64 (용량 큼)' },
+    { id: 'psx',    core: 'pcsx_rearmed',     ko: '플레이스테이션',  en: 'PLAYSTATION',         exts: ['chd', 'pbp', 'cue', 'iso', 'img'],  hint: '.chd · .pbp · .cue', bios: true },
+    { id: 'dos',    core: 'dosbox_pure',      ko: '도스',            en: 'MS-DOS',              exts: ['dosz', 'exe', 'com', 'zip'],        hint: '.zip · .dosz · .exe', threads: true },
+    { id: 'psp',    core: 'ppsspp',           ko: 'PSP',             en: 'PLAYSTATION PORTABLE', exts: ['iso', 'cso', 'pbp'],               hint: '.iso · .cso · .pbp', threads: true }
+  ];
+
+  var SAMPLES = [
+    { sys: 'gb',  name: 'PETRIS',      by: 'bbbbbr · GBC 홈브류', url: 'https://cdn.jsdelivr.net/gh/bbbbbr/petris@master/rom/Petris.gbc' },
+    { sys: 'nes', name: 'HELLO WORLD', by: 'nesdoug · NES 홈브류', url: 'https://cdn.jsdelivr.net/gh/nesdoug/01_Hello@master/BUILD/hello.nes' },
+    { sys: 'gb',  name: 'CPU TEST',    by: 'blargg · GB 테스트',  url: 'https://cdn.jsdelivr.net/gh/retrio/gb-test-roms@master/cpu_instrs/cpu_instrs.gbc' }
+  ];
+
+  var COPY = {
+    save: '이 기기 브라우저 보관함에 저장됨 · ‘내 보관함’에서 바로 실행 가능',
+    none: '아직 저장한 세이브가 없습니다 · 먼저 [세이브 저장]을 눌러 주세요'
+  };
+
+  var S = {
+    panel: null, screen: null, booted: false, open: false, sys: 'nes', rom: null,
+    frame: null, running: false, paused: false, handed: false,
+    db: null, lib: null, osdTimer: 0, tick: 0, fsWait: 0, runnerTip: null, lastKey: '',
+    tok: 0, bootTimer: 0, soundOn: true, quick: false, savedState: null, pending: null, wasFull: false
+  };
+
+  /* ---------------- tiny helpers ---------------- */
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function id(x) { return document.getElementById(x); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function js(v) { return JSON.stringify(String(v)); }
+  function sysOf(i) { for (var k = 0; k < SYSTEMS.length; k++) if (SYSTEMS[k].id === i) return SYSTEMS[k]; return SYSTEMS[3]; }
+  function extOf(n) { var m = /\.([a-z0-9]{1,5})$/i.exec(String(n || '')); return m ? m[1].toLowerCase() : ''; }
+  function baseName(n) { return String(n || 'rom').replace(/\.[a-z0-9]{1,5}$/i, '') || 'rom'; }
+  function fmtSize(n) {
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+  function byExt(ext) { return SYSTEMS.filter(function (s) { return s.exts.indexOf(ext) >= 0; }); }
+  function clamp(a, b, c) { return Math.min(Math.max(a, b), c); }
+  function isZipName(n) { var e = extOf(n); return e === 'zip' || e === '7z'; }
+
+  /* ---------------- watch the home screen ---------------- */
+  function boot() {
+    if (S.booted) return;
+    S.booted = true;
+    var mo = new MutationObserver(schedule);
+    mo.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    window.addEventListener('resize', function () { tvLayout(); });
+    window.addEventListener('message', onMessage);
+    schedule();
+  }
+  function schedule() {
+    if (S.tick) return;
+    S.tick = requestAnimationFrame(function () { S.tick = 0; sweep(); });
+  }
+  function sweep() {
+    var screen = id('screen');
+    if (!screen) {
+      if (S.open) closePanel(true);
+      S.screen = null; S.lastKey = '';
+      destroyFrame();
+      return;
+    }
+    var chEl = id('channel');
+    var key = (chEl ? chEl.textContent : '') + '|' + screen.className;
+    if (screen === S.screen && key === S.lastKey) return;   // nothing we care about changed
+    S.screen = screen;
+    S.lastKey = key;
+    wrapChannel();
+    if (isCh6()) sync(); else if (S.open) closePanel();
+    sizeUp();
+  }
+
+  /* Channel 006 = the old "PLAY" key. The inline CRT code keeps running for
+     channels 001–005, so only the switch itself is wrapped. */
+  function wrapChannel() {
+    if (!window.channel || window.channel.__pa9) return;
+    var orig = window.channel;
+    var wrapped = function () {
+      var out = orig.apply(this, arguments);
+      try { sweep(); } catch (e) {}
+      return out;
+    };
+    wrapped.__pa9 = true;
+    window.channel = wrapped;
+  }
+  function isCh6() { var c = id('channel'); return !!c && /006/.test(c.textContent || ''); }
+
+  /* ---------------- open / close inside the CRT ---------------- */
+  function sync() {
+    var screen = id('screen');
+    if (!screen) return;
+    var powered = !screen.classList.contains('powered-off');
+    if (isCh6() && powered && !S.handed) openPanel();
+    else closePanel();
+  }
+
+  function openPanel() {
+    var screen = id('screen');
+    if (!screen) return;
+    if (!S.panel) build();
+    if (S.open && S.panel && !S.panel.hidden) { sizeUp(); return; }
+    S.open = true;
+    S.panel.hidden = false;
+    screen.classList.add('pa9-on');
+    var c = id('arcade'); if (c) c.hidden = true;
+    var v = id('preview'); if (v) { try { v.pause(); } catch (e) {} v.hidden = true; }
+    var ns = id('no-signal'); if (ns) ns.hidden = true;
+    // the video remote keys belong to channels 001–005
+    var st = id('start'); if (st) st.disabled = true;
+    var so = id('sound'); if (so) so.disabled = true;
+    var vo = id('volume'); if (vo) vo.disabled = true;
+    info();
+    sizeUp();
+    if (S.running) resumeFrame();
+  }
+
+  /* the “NOW PLAYING” card beside the TV follows channel 006 too */
+  function info() {
+    var lab = id('broadcast-label'), tit = id('broadcast-title'), desc = id('broadcast-desc');
+    if (lab) lab.textContent = 'PLAY / MULTI EMULATOR';
+    var sy = S.rom ? sysOf(S.rom.sys) : null;
+    if (tit) tit.textContent = S.running && S.rom ? S.rom.name : 'MULTI EMULATOR';
+    if (desc) desc.textContent = S.running && sy ? sy.ko + ' · ' + sy.core : '롬을 넣으면 이 브라운관에서 바로 실행됩니다';
+  }
+
+  function closePanel(silent) {
+    if (!S.open) return;
+    S.open = false;
+    if (S.panel) S.panel.hidden = true;
+    closeQuick(true);
+    var screen = id('screen'); if (screen) screen.classList.remove('pa9-on');
+    if (S.running) pauseFrame();
+    if (isFull()) exitFull();
+    if (S.handed) { S.handed = false; if (S.runnerTip) { S.runnerTip.remove(); S.runnerTip = null; } }
+    if (!silent) status('');
+  }
+
+  function build() {
+    var screen = id('screen');
+    var wrap = document.createElement('div');
+    wrap.className = 'pa9';
+    wrap.id = 'pa9';
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', '06 PLAY 멀티 에뮬레이터');
+    wrap.innerHTML = markup();
+    screen.insertBefore(wrap, screen.querySelector('.crt-glass') || null);
+    S.panel = wrap;
+    bind(wrap);
+    renderSys();
+    renderSamples();
+    renderLib();
+    status('', false);
+    tvLayout();
+  }
+
+  function sysOptions() {
+    return SYSTEMS.map(function (s) {
+      return '<option value="' + s.id + '">' + esc(s.ko) + ' · ' + esc(s.en) + '</option>';
+    }).join('');
+  }
+
+  function markup() {
+    return '' +
+    '<div class="pa9-main">' +
+      '<div class="pa9-tv" id="pa9-tv">' +
+        '<div class="pa9-tv-shell">' +
+          '<div class="pa9-box" id="pa9-box">' +
+            '<div class="pa9-idle" id="pa9-idle">' +
+              '<div class="pa9-k"><i></i><span>CH 006 · MULTI EMULATOR</span></div>' +
+              '<div class="pa9-h">롬을 넣어 주세요<small>확장자를 읽어 기종을 알아서 맞춥니다 · .zip 압축 롬 OK</small></div>' +
+              '<div class="pa9-drop" id="pa9-drop">' +
+                '<button type="button" class="pa9-btn go" id="pa9-pick">롬 파일 선택</button>' +
+                '<span class="pa9-drop-t">여기로 끌어다 놓기</span>' +
+              '</div>' +
+              '<div class="pa9-row">' +
+                '<button type="button" class="pa9-btn lib" id="pa9-lib-toggle">💾 내 보관함 (<b id="pa9-lib-n">0</b>)</button>' +
+                '<label class="pa9-syswrap">기종 <select class="pa9-sel" id="pa9-sys">' + sysOptions() + '</select></label>' +
+                '<button type="button" class="pa9-btn" id="pa9-runner">PIXEL RUNNER</button>' +
+                '<a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · 전용 실행</a>' +
+              '</div>' +
+              '<div class="pa9-ilist" id="pa9-ilist" hidden></div>' +
+              '<div class="pa9-samples" id="pa9-samples"></div>' +
+              '<div class="pa9-note">롬은 서버로 올라가지 않고 이 브라우저 안에서만 열립니다 · <b>16기종</b> · 한글 메뉴</div>' +
+            '</div>' +
+            '<div class="pa9-stage" id="pa9-stage" hidden></div>' +
+            '<div class="pa9-boot" id="pa9-boot" hidden>' +
+              '<div class="pa9-boot-in">' +
+                '<div class="pa9-spin" aria-hidden="true"></div>' +
+                '<div class="pa9-boot-h" id="pa9-boot-h">롬 불러오는 중…</div>' +
+                '<div class="pa9-boot-t" id="pa9-boot-t"></div>' +
+                '<div class="pa9-boot-a" id="pa9-boot-a" hidden>' +
+                  '<button type="button" class="pa9-btn go" id="pa9-retry">다시 시도</button>' +
+                  '<button type="button" class="pa9-btn" id="pa9-other">다른 기종으로 실행</button>' +
+                '</div>' +
+                '<button type="button" class="pa9-boot-x" id="pa9-boot-x" hidden>닫기</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="pa9-quick" id="pa9-quick" hidden><div class="pa9-q-body">' +
+              '<div class="pa9-q-h"><span>메뉴</span><button type="button" class="pa9-q-x" id="pa9-q-x" aria-label="메뉴 닫기">✕</button></div>' +
+              '<button type="button" class="pa9-qi" data-q="resume">▶ 게임 계속하기</button>' +
+              '<button type="button" class="pa9-qi" data-q="restart">🔄 처음부터 다시 시작</button>' +
+              '<button type="button" class="pa9-qi" data-q="save">💾 세이브 저장 <small>Save State</small></button>' +
+              '<button type="button" class="pa9-qi" data-q="load">📂 세이브 불러오기 <small>Load State</small></button>' +
+              '<button type="button" class="pa9-qi" data-q="sound" id="pa9-q-sound">🔊 소리 켜기 / 끄기</button>' +
+              '<button type="button" class="pa9-qi" data-q="eject">⏏ 다른 롬 고르기</button>' +
+              '<button type="button" class="pa9-qa" data-q="adv">고급 에뮬 설정 (원본 메뉴) 열기</button>' +
+            '</div></div>' +
+            '<div class="pa9-syspick" id="pa9-syspick" hidden><div class="pa9-q-body sp">' +
+              '<div class="pa9-sp-h">다른 기종으로 실행<span>이 롬을 다른 코어로 실행합니다</span></div>' +
+              '<div class="pa9-sp-grid" id="pa9-sp-grid"></div>' +
+              '<button type="button" class="pa9-btn" id="pa9-sp-x">닫기</button>' +
+            '</div></div>' +
+            '<div class="pa9-caution" id="pa9-caution" hidden>' +
+              '<div class="pa9-k"><i></i><span>THREAD CORE</span></div>' +
+              '<div class="pa9-h" id="pa9-caution-t">이 코어는 실행할 수 없습니다</div>' +
+              '<p class="pa9-note" id="pa9-caution-b"></p>' +
+              '<div class="pa9-row"><button type="button" class="pa9-btn" id="pa9-caution-try">그래도 시도</button>' +
+              '<button type="button" class="pa9-btn go" id="pa9-caution-close">닫기</button></div>' +
+            '</div>' +
+            '<div class="pa9-osd" id="pa9-osd" role="status" aria-live="polite"></div>' +
+          '</div>' +
+          '<div class="pa9-glass" aria-hidden="true"></div>' +
+        '</div>' +
+        '<div class="pa9-tv-bar" aria-hidden="true">' +
+          '<span class="pa9-tv-left"><span class="pa9-tv-led" id="pa9-tv-led"></span><span class="pa9-tv-brand">PIXEL<span>·</span>ARCHIVE</span></span>' +
+          '<span class="pa9-tv-right"><span class="pa9-tv-slits"></span><span class="pa9-tv-ch">CH 06 PLAY</span><span class="pa9-tv-knob"><i></i><i></i></span></span>' +
+        '</div>' +
+        '<div class="pa9-ctrls" id="pa9-ctrls">' +
+          '<button type="button" class="pa9-tb" id="pa9-save" hidden>보관함 저장</button>' +
+          '<button type="button" class="pa9-tb" id="pa9-eject" hidden>롬 바꾸기</button>' +
+          '<button type="button" class="pa9-tb" id="pa9-menu" hidden>메뉴</button>' +
+          '<button type="button" class="pa9-tb" id="pa9-full">전체화면</button>' +
+          '<button type="button" class="pa9-tb" id="pa9-exit" hidden>나가기</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="pa9-pad" id="pa9-pad">' +
+      '<div class="pa9-pad-head">' +
+        '<button type="button" class="pa9-sh" data-btn="L">L</button>' +
+        '<div class="pa9-pad-mid">' +
+          '<button type="button" class="pa9-sh" data-btn="SELECT">SELECT</button>' +
+          '<button type="button" class="pa9-sh" data-btn="START">START</button>' +
+          '<button type="button" class="pa9-sh menu" id="pa9-pad-menu">메뉴</button>' +
+        '</div>' +
+        '<button type="button" class="pa9-sh" data-btn="R">R</button>' +
+      '</div>' +
+      '<div class="pa9-pad-body">' +
+        '<div class="pa9-dpad">' +
+          '<button type="button" class="pa9-d up" data-btn="UP" aria-label="위">▲</button>' +
+          '<button type="button" class="pa9-d left" data-btn="LEFT" aria-label="왼쪽">◀</button>' +
+          '<span class="pa9-d hub"></span>' +
+          '<button type="button" class="pa9-d right" data-btn="RIGHT" aria-label="오른쪽">▶</button>' +
+          '<button type="button" class="pa9-d down" data-btn="DOWN" aria-label="아래">▼</button>' +
+        '</div>' +
+        '<div class="pa9-face">' +
+          '<button type="button" class="pa9-f x" data-btn="X">X</button>' +
+          '<button type="button" class="pa9-f y" data-btn="Y">Y</button>' +
+          '<button type="button" class="pa9-f a" data-btn="A">A</button>' +
+          '<button type="button" class="pa9-f b" data-btn="B">B</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="pa9-tools" id="pa9-tools">' +
+      '<div class="pa9-t-head"><b>기종 · 고급</b><span class="pa9-note" id="pa9-t-sys">기종을 고르세요</span></div>' +
+      '<div class="pa9-grid" id="pa9-grid"></div>' +
+      '<div class="pa9-row2"><a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · 전용 실행 (Play!)</a><span class="pa9-note">PS2는 별도 페이지에서 실행됩니다</span></div>' +
+      '<div class="pa9-row2"><span class="pa9-note">롬 URL</span></div>' +
+      '<div class="pa9-url-row"><input type="url" id="pa9-url" placeholder="https://…/game.nes" spellcheck="false" inputmode="url"><button type="button" class="pa9-btn" id="pa9-url-go">실행</button></div>' +
+      '<div class="pa9-note" id="pa9-t-samples">무료 테스트 롬</div>' +
+      '<div class="pa9-samples" id="pa9-t-samples-list"></div>' +
+      '<div class="pa9-note">내 롬 보관함 (<b id="pa9-t-lib-n">0</b>) · 이 브라우저(IndexedDB)에만</div>' +
+      '<div class="pa9-lib" id="pa9-lib"></div>' +
+      '<div class="pa9-help"><b>PS1</b> 은 BIOS가 필요합니다(아래 고급 에뮬 설정 → Settings → BIOS). <b>DOS·PSP</b> 는 스레드 전용 코어라 이 페이지에서는 실행되지 않습니다. <b>전체화면</b>에서는 브라운관 TV 본체가 크게 뜨고, 세로 화면이면 아래쪽에 전용 터치 패드가 놓입니다.</div>' +
+    '</div>' +
+    '<input type="file" id="pa9-file" hidden>';
+  }
+
+  /* ---------------- wiring ---------------- */
+  function bind(wrap) {
+    var file = id('pa9-file');
+    id('pa9-pick').addEventListener('click', function (e) { e.stopPropagation(); file.click(); });
+    file.addEventListener('change', function () { if (file.files && file.files[0]) handleFile(file.files[0]); file.value = ''; });
+    id('pa9-sys').addEventListener('change', function () { setSys(this.value, true); });
+    id('pa9-runner').addEventListener('click', function (e) { e.stopPropagation(); handRunner(); });
+    id('pa9-full').addEventListener('click', function (e) { e.stopPropagation(); toggleFull(); });
+    id('pa9-exit').addEventListener('click', function (e) { e.stopPropagation(); exitFull(); });
+    id('pa9-eject').addEventListener('click', function (e) { e.stopPropagation(); eject(); });
+    id('pa9-save').addEventListener('click', function (e) { e.stopPropagation(); saveCurrent(); });
+    id('pa9-menu').addEventListener('click', function (e) { e.stopPropagation(); openQuick(); });
+    id('pa9-pad-menu').addEventListener('click', function (e) { e.stopPropagation(); openQuick(); });
+    id('pa9-q-x').addEventListener('click', function (e) { e.stopPropagation(); closeQuick(); });
+    id('pa9-quick').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-q]');
+      if (b) { e.stopPropagation(); quickAction(b.getAttribute('data-q')); }
+      else if (e.target === id('pa9-quick')) closeQuick();
+    });
+    id('pa9-lib-toggle').addEventListener('click', function (e) {
+      e.stopPropagation();
+      var box = id('pa9-ilist');
+      if (box && !box.hidden) closeLib(); else openLib();
+    });
+    id('pa9-retry').addEventListener('click', function (e) { e.stopPropagation(); if (S.rom) launch(S.rom, true); });
+    id('pa9-other').addEventListener('click', function (e) { e.stopPropagation(); openSysPick(); });
+    id('pa9-boot-x').addEventListener('click', function (e) { e.stopPropagation(); bootHide(); });
+    id('pa9-sp-x').addEventListener('click', function (e) { e.stopPropagation(); id('pa9-syspick').hidden = true; });
+    id('pa9-sp-grid').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-sp]'); if (!b) return;
+      e.stopPropagation();
+      var sid = b.getAttribute('data-sp');
+      id('pa9-syspick').hidden = true;
+      S.sys = sid;
+      if (S.rom) launch({ sys: sid, name: S.rom.name, blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
+      else launch({ sys: sid, name: sysOf(sid).en + ' 테스트', url: SAMPLES[0].url }, true);
+    });
+    id('pa9-caution-close').addEventListener('click', function (e) {
+      e.stopPropagation();
+      id('pa9-caution').hidden = true;
+      var il = id('pa9-idle'); if (il && !S.running) il.hidden = false;
+    });
+    id('pa9-caution-try').addEventListener('click', function (e) {
+      e.stopPropagation();
+      id('pa9-caution').hidden = true;
+      var sy = sysOf(S.sys);
+      if (S.rom) launch(S.rom, true);
+      else launch({ sys: sy.id, name: sy.en + ' 테스트', url: SAMPLES[0].url }, true);
+    });
+    id('pa9-url-go').addEventListener('click', launchFromUrl);
+
+    // drag & drop straight onto the television
+    ['dragenter', 'dragover'].forEach(function (t) {
+      wrap.addEventListener(t, function (e) { e.preventDefault(); e.stopPropagation(); var d = id('pa9-drop'); if (d) d.classList.add('over'); });
+    });
+    wrap.addEventListener('dragleave', function (e) { var d = id('pa9-drop'); if (d && !wrap.contains(e.relatedTarget)) d.classList.remove('over'); });
+    wrap.addEventListener('drop', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var d = id('pa9-drop'); if (d) d.classList.remove('over');
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleFile(f);
+    });
+
+    // the room's own TV click opens the remote; inside our channel it must not
+    wrap.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!isFull() && !S.running && !e.target.closest('button,select,input,label,a')) toggleFull();
+    });
+
+    id('pa9-samples').addEventListener('click', onSampleClick);
+    id('pa9-t-samples-list').addEventListener('click', onSampleClick);
+    id('pa9-grid').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-sys]'); if (!b) return;
+      setSys(b.getAttribute('data-sys'), true);
+    });
+    id('pa9-lib').addEventListener('click', onLibClick);
+    id('pa9-ilist').addEventListener('click', onLibClick);
+    bindPad(wrap);
+  }
+
+  function onLibClick(e) {
+    var p = e.target.closest('[data-lib-play]'), d = e.target.closest('[data-lib-del]');
+    if (e.target.closest('#pa9-il-back')) { e.stopPropagation(); closeLib(); return; }
+    if (p) {
+      e.stopPropagation();
+      var rec = findLib(p.getAttribute('data-lib-play'));
+      if (rec) { closeLib(); launch({ sys: rec.sys, name: rec.name, blob: rec.blob, size: rec.size, id: rec.id }); }
+    } else if (d) {
+      e.stopPropagation();
+      delRom(d.getAttribute('data-lib-del'));
+    }
+  }
+
+  function onSampleClick(e) {
+    var b = e.target.closest('[data-sample]'); if (!b) return;
+    e.stopPropagation();
+    var s = SAMPLES[Number(b.getAttribute('data-sample'))]; if (!s) return;
+    launch({ sys: s.sys, name: s.name, url: s.url, by: s.by });
+  }
+
+  function bindPad(wrap) {
+    var pad = id('pa9-pad');
+    if (!pad) return;
+    var held = {}, downAt = {};
+    function press(b, on) {
+      if (held[b] === on) return;
+      held[b] = on;
+      pad.querySelectorAll('[data-btn="' + b + '"]').forEach(function (el) { el.setAttribute('data-on', on ? '1' : '0'); });
+      if (on) {
+        downAt[b] = performance.now();
+        cmd('input', { b: b, d: 1 });
+      } else {
+        // a quick tap can fall between two emulator frames: hold it ~2 frames
+        var left = 110 - (performance.now() - (downAt[b] || 0));
+        if (left > 0) setTimeout(function () { cmd('input', { b: b, d: 0 }); }, left);
+        else cmd('input', { b: b, d: 0 });
+      }
+    }
+    pad.addEventListener('pointerdown', function (e) {
+      var el = e.target.closest('[data-btn]'); if (!el) return;
+      e.preventDefault(); e.stopPropagation();
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      press(el.getAttribute('data-btn'), true);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) {
+      pad.addEventListener(t, function (e) {
+        var el = e.target.closest('[data-btn]'); if (!el) return;
+        press(el.getAttribute('data-btn'), false);
+      });
+    });
+    pad.addEventListener('pointerleave', function (e) {
+      var el = e.target.closest('[data-btn]'); if (el) press(el.getAttribute('data-btn'), false);
+    }, true);
+    pad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
+  /* ---------------- systems ---------------- */
+  function setSys(sid, relaunch) {
+    if (!sysOf(sid)) return;
+    S.sys = sid;
+    try { localStorage.setItem(LS_SYS, sid); } catch (e) {}
+    renderSys();
+    if (relaunch && S.rom && S.rom.sys !== sid) launch({ sys: sid, name: S.rom.name, blob: S.rom.blob, url: S.rom.url, size: S.rom.size }, true);
+  }
+
+  function renderSys() {
+    var sel = id('pa9-sys');
+    if (sel) sel.value = S.sys;
+    var grid = id('pa9-grid');
+    if (grid) {
+      grid.innerHTML = SYSTEMS.map(function (s) {
+        return '<button type="button" class="pa9-gsys" data-sys="' + s.id + '" aria-pressed="' + (s.id === S.sys) + '">' +
+          esc(s.ko) + '<small>' + esc(s.en) + (s.threads ? ' · THREADS' : '') + '</small></button>';
+      }).join('');
+    }
+    var sp = id('pa9-sp-grid');
+    if (sp) {
+      sp.innerHTML = SYSTEMS.map(function (s) {
+        return '<button type="button" class="pa9-gsys" data-sp="' + s.id + '">' + esc(s.ko) + '<small>' + esc(s.core) + '</small></button>';
+      }).join('');
+    }
+    var lab = id('pa9-t-sys');
+    if (lab) lab.textContent = sysOf(S.sys).ko + ' · ' + sysOf(S.sys).core;
+  }
+
+  function renderSamples() {
+    var html = SAMPLES.map(function (s, i) {
+      return '<button type="button" class="pa9-chip" data-sample="' + i + '">' + esc(s.name) + ' · ' + esc(sysOf(s.sys).ko) + '</button>';
+    }).join('');
+    var a = id('pa9-samples'); if (a) a.innerHTML = html;
+    var b = id('pa9-t-samples-list'); if (b) b.innerHTML = html;
+  }
+
+  /* ---------------- rom input ---------------- */
+  function handleFile(f) {
+    var name = f.name || 'rom';
+    var ext = extOf(name);
+    var cur = sysOf(S.sys);
+
+    if (ext === '7z') {
+      if (cur.id === 'arcade' || cur.id === 'mame' || cur.id === 'neogeo') runAsIs(f, cur.id);
+      else runAsIs(f, S.sys, '7z는 이 브라우저에서 풀지 못해 압축 그대로 코어에 넘깁니다');
+      return;
+    }
+    if (ext === 'zip') {
+      if (cur.id === 'arcade' || cur.id === 'mame' || cur.id === 'neogeo' || cur.id === 'dos') { runAsIs(f, cur.id); return; }
+      status('압축 안의 롬 파일을 확인하는 중…', false);
+      inspectZip(f).then(function (z) {
+        if (!z.ok) { status('ZIP을 읽지 못했습니다 · ' + z.reason + ' · 압축을 풀거나 다시 압축해 주세요', true); return; }
+        var cands = z.cands;
+        if (cands.length === 1) {
+          var e = cands[0];
+          var sid = sidForExt(extOf(e.name));
+          var innerName = baseName(e.name) + '.' + extOf(e.name);
+          var note = '압축 안의 ' + innerName + ' 을(를) 풀어서 ' + sysOf(sid).ko + ' 코어로 실행합니다';
+          if (e.method === 0) {
+            run(new Blob([f.slice(e.dataStart, e.dataStart + e.compSize)]), sid, note, innerName);
+          } else {
+            inflateEntry(f, e).then(function (blob) {
+              if (blob) run(blob, sid, note, innerName);
+              else runAsIs(f, sid, '브라우저가 압축 해제를 지원하지 않아 ZIP 그대로 실행합니다');
+            }).catch(function () { runAsIs(f, sid, '압축을 풀지 못해 ZIP 그대로 실행합니다'); });
+          }
+        } else if (cands.length > 1) {
+          runAsIs(f, S.sys, '파일 ' + cands.length + '개가 든 ZIP이라 압축 그대로 코어에 넘깁니다 (아케이드 세트용)');
+        } else {
+          status('압축 안에서 롬 파일을 찾지 못했습니다 · 기종을 직접 골라 보세요', true);
+        }
+      }).catch(function () { runAsIs(f, S.sys, 'ZIP을 읽지 못해 압축 그대로 실행합니다'); });
+      return;
+    }
+
+    var cands = byExt(ext);
+    if (cands.length) run(f, cands.some(function (c) { return c.id === S.sys; }) ? S.sys : cands[0].id);
+    else run(f, S.sys, '확장자 .' + ext + ' 를 알아보지 못해 ' + sysOf(S.sys).ko + ' 코어로 실행합니다');
+  }
+
+  function sidForExt(ext) {
+    var c = byExt(ext);
+    return c.length ? c[0].id : S.sys;
+  }
+
+  function runAsIs(file, sid, note) {
+    launch({ sys: sid, name: baseName(file.name), blob: file, size: file.size, zipped: true });
+    if (note) status(note, false);
+  }
+  function run(blob, sid, note, name) {
+    launch({ sys: sid, name: baseName(name || blob.name || 'rom'), blob: blob, size: blob.size, unzipped: true });
+    if (note) status(note, false);
+  }
+
+  /* ZIP: read the central directory, list entries, mark rom candidates */
+  function inspectZip(file) {
+    var size = file.size;
+    if (size < 22) return Promise.resolve({ ok: false, reason: '파일이 너무 작습니다' });
+    var tailLen = Math.min(size, 66000);
+    return file.slice(size - tailLen, size).arrayBuffer().then(function (tbuf) {
+      var u = new Uint8Array(tbuf), eocd = -1, i;
+      for (i = u.length - 22; i >= 0; i--) {
+        if (u[i] === 0x50 && u[i + 1] === 0x4b && u[i + 2] === 0x05 && u[i + 3] === 0x06) { eocd = i; break; }
+      }
+      if (eocd < 0) return { ok: false, reason: 'ZIP 중앙 디렉터리를 찾지 못했습니다' };
+      var dv = new DataView(tbuf, tbuf.byteOffset || 0);
+      var count = dv.getUint16(eocd + 10, true);
+      var cdSize = dv.getUint32(eocd + 12, true);
+      var cdOff = dv.getUint32(eocd + 16, true);
+      if (count === 0xffff || cdOff === 0xffffffff) return { ok: false, reason: 'ZIP64 형식은 지원하지 않습니다' };
+      if (!count) return { ok: false, reason: '비어 있는 ZIP입니다' };
+      return file.slice(cdOff, cdOff + cdSize).arrayBuffer().then(function (cbuf) {
+        var cd = new Uint8Array(cbuf), p = 0, entries = [];
+        while (p + 46 <= cd.length) {
+          if (!(cd[p] === 0x50 && cd[p + 1] === 0x4b && cd[p + 2] === 0x01 && cd[p + 3] === 0x02)) break;
+          var edv = new DataView(cbuf, cbuf.byteOffset || 0);
+          var method = edv.getUint16(p + 10, true);
+          var compSize = edv.getUint32(p + 20, true);
+          var uncSize = edv.getUint32(p + 24, true);
+          var nlen = edv.getUint16(p + 28, true);
+          var xlen = edv.getUint16(p + 30, true);
+          var clen = edv.getUint16(p + 32, true);
+          var lo = edv.getUint32(p + 42, true);
+          var name = '';
+          try { name = new TextDecoder('utf-8').decode(cd.subarray(p + 46, p + 46 + nlen)); } catch (e) { name = ''; }
+          entries.push({ name: name, method: method, compSize: compSize, uncSize: uncSize, localOff: lo });
+          p += 46 + nlen + xlen + clen;
+        }
+        var cands = [];
+        for (var k = 0; k < entries.length; k++) {
+          var en = entries[k];
+          var nm = en.name || '';
+          if (!nm || /\/$/.test(nm)) continue;
+          if (/^__MACOSX\//i.test(nm)) continue;
+          var bn = nm.split('/').pop();
+          if (bn.charAt(0) === '.') continue;
+          var ex = extOf(bn);
+          if (!ex) continue;
+          if (!byExt(ex).length) continue;
+          en.base = bn;
+          cands.push(en);
+        }
+        return { ok: true, entries: entries, cands: cands };
+      });
+    }).catch(function (e) { return { ok: false, reason: (e && e.message) || 'ZIP 읽기 오류' }; });
+  }
+
+  /* local header → data start, then deflate-raw inflate in the browser */
+  function inflateEntry(file, e) {
+    if (!HAS_DECOMP) return Promise.resolve(null);
+    return file.slice(e.localOff, e.localOff + 30).arrayBuffer().then(function (hb) {
+      var h = new Uint8Array(hb);
+      if (!(h[0] === 0x50 && h[1] === 0x4b && h[2] === 0x03 && h[3] === 0x04)) throw new Error('지역 헤더 오류');
+      var nlen = h[26] | (h[27] << 8);
+      var xlen = h[28] | (h[29] << 8);
+      var start = e.localOff + 30 + nlen + xlen;
+      e.dataStart = start;
+      var comp = file.slice(start, start + e.compSize);
+      if (e.method === 0) return new Blob([comp]);
+      if (e.method !== 8) throw new Error('지원하지 않는 압축 방식(' + e.method + ')');
+      var ds = new DecompressionStream('deflate-raw');
+      return new Response(comp.stream().pipeThrough(ds)).blob();
+    });
+  }
+
+  function launchFromUrl() {
+    var inp = id('pa9-url'); if (!inp) return;
+    var url = (inp.value || '').trim();
+    if (!url) { status('롬 URL을 입력해 주세요', false); return; }
+    if (!/^https?:\/\//i.test(url)) { status('http(s) 주소만 실행할 수 있습니다', false); return; }
+    var ext = extOf(url.split('?')[0]);
+    var cands = byExt(ext);
+    var sid = cands.length ? (cands.some(function (c) { return c.id === S.sys; }) ? S.sys : cands[0].id) : S.sys;
+    launch({ sys: sid, name: baseName(url.split('?')[0].split('/').pop() || 'remote-rom'), url: url, remote: true });
+  }
+
+  /* ---------------- emulator ---------------- */
+  function launch(rom, force) {
+    if (!rom) return;
+    var sys = sysOf(rom.sys);
+    if (sys.threads && !THREADS_OK && !force) { caution(sys); return; }
+    destroyFrame();
+    closeQuick(true);
+    S.rom = rom; S.sys = sys.id; S.running = true; S.paused = false;
+    try { localStorage.setItem(LS_SYS, sys.id); } catch (e) {}
+    renderSys();
+    renderCtrl();
+    tvLayoutLater();
+
+    var frame = document.createElement('iframe');
+    frame.className = 'pa9-frame';
+    frame.title = sys.ko + ' — ' + rom.name;
+    frame.setAttribute('allowfullscreen', '');
+    frame.setAttribute('allow', 'autoplay; fullscreen; gamepad; encrypted-media; screen-wake-lock');
+    frame.srcdoc = frameDoc();
+    var stage = id('pa9-stage');
+    stage.innerHTML = '';
+    stage.appendChild(frame);
+    stage.hidden = false;
+    var idle = id('pa9-idle'); if (idle) idle.hidden = true;
+    var cautionBox = id('pa9-caution'); if (cautionBox) cautionBox.hidden = true;
+    S.frame = frame;
+    if (S.screen) S.screen.classList.add('pa9-play');
+    info();
+    sizeUp();
+    bootShow('롬 불러오는 중…', rom.name + ' · ' + sys.ko + ' / ' + sys.core);
+    if (isFull()) syncFs();
+
+    var token = ++S.tok;
+    var payload = { pa9t: 'rom', name: rom.name, core: sys.core, threads: !!(sys.threads && THREADS_OK), url: rom.url || '' };
+    var ready;
+    if (rom.blob) { payload.blob = rom.blob; ready = Promise.resolve(payload); }
+    else if (rom.url) { ready = Promise.resolve(payload); }
+    else { ready = Promise.reject(new Error('롬 데이터가 없습니다')); }
+
+    frame.addEventListener('load', function () {
+      if (token === S.tok && S.pending && frame === S.frame) postToFrame(S.pending);
+    });
+    ready.then(function (msg) {
+      if (token !== S.tok || !S.frame) return;
+      bootStep('에뮬레이터 코어 로딩 중…');
+      S.pending = msg;
+      postToFrame(msg);
+    }).catch(function (err) {
+      bootFail('롬을 열지 못했습니다', (err && err.message) || '알 수 없는 오류');
+    });
+
+    clearTimeout(S.bootTimer);
+    S.bootTimer = setTimeout(function () {
+      if (token === S.tok && S.running && id('pa9-boot') && !id('pa9-boot').hidden) {
+        bootFail('게임 화면이 뜨지 않았습니다', '코어 로딩이 55초를 넘었습니다. 네트워크가 느리거나 이 기종의 코어가 실행되지 않을 수 있습니다.');
+      }
+    }, 55000);
+
+    if (sys.threads && !THREADS_OK) status(sys.ko + ' · 스레드 코어라 이 페이지에서는 실행되지 않습니다', false);
+  }
+
+  function frameDoc() {
+    return '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">' +
+      '<style>' +
+      'html,body{margin:0;height:100%;background:#000;overflow:hidden;' +
+      'font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#cfe9d5}' +
+      '#game{width:100%;height:100%;position:relative;display:flex;align-items:center;justify-content:center}' +
+      '#game>div{height:100%!important;width:100%!important}' +
+      '#game canvas{max-width:100%!important;max-height:100%!important;object-fit:contain}' +
+      '.ejs_menu_bar,.ejs_virtualGamepad_open,.ejs_virtualGamepad_parent,.ejs_menu_button{display:none!important}' +
+      'body.pa9-adv .ejs_menu_bar{display:flex!important}' +
+      '</style></head><body><div id="game"></div><script>(function(){' +
+      'var post=function(t,d){try{parent.postMessage({pa9:t,detail:d||""},"*")}catch(e){}};' +
+      'var MAP={B:0,Y:1,SELECT:2,START:3,UP:4,DOWN:5,LEFT:6,RIGHT:7,A:8,X:9,L:10,R:11,L2:12,R2:13,L3:14,R3:15};' +
+      'var put=function(b,d){var e=window.EJS_emulator;if(!e||!e.gameManager)return false;var i=MAP[b];' +
+      'if(i==null)return false;try{e.gameManager.simulateInput(0,i,d?1:0);return true}catch(err){return false}};' +
+      'var started=false,objUrl="",booted=false;' +
+      'function begin(o){if(booted)return;booted=true;' +
+      'if(objUrl){try{URL.revokeObjectURL(objUrl)}catch(e){}objUrl=""}' +
+      'var src=o.url||"";' +
+      'if(o.blob){try{objUrl=URL.createObjectURL(o.blob);src=objUrl}catch(e){post("error","롬 파일을 열지 못했습니다: "+((e&&e.message)||e));return}}' +
+      'if(!src){post("error","롬 데이터가 비어 있습니다");return}' +
+      'window.EJS_player="#game";window.EJS_core=o.core;window.EJS_gameUrl=src;' +
+      'window.EJS_pathtodata="' + CDN + '";window.EJS_startOnLoaded=true;' +
+      'window.EJS_threads=!!o.threads;window.EJS_color="' + ACCENT + '";' +
+      'window.EJS_volume=0.6;window.EJS_gameName=o.name||"ROM";' +
+      'window.EJS_defaultOptions={"virtual-gamepad":"disabled"};' +
+      'post("stage","에뮬레이터 코어 로딩 중…");' +
+      'var s=document.createElement("script");s.src="' + CDN + 'loader.js";' +
+      's.onload=function(){post("stage","에뮬레이터 시작 중…");watch()};' +
+      's.onerror=function(){post("error","EmulatorJS 로더를 내려받지 못했습니다 (네트워크 확인)");};' +
+      'document.body.appendChild(s);' +
+      '}' +
+      'function watch(){var n=0;var t=setInterval(function(){' +
+      'var e=window.EJS_emulator,c=document.querySelector("#game canvas");' +
+      'if(e&&c&&c.width>0&&!started){started=true;try{e.toggleVirtualGamepad(false)}catch(err){}' +
+      'post("started",c.width+"x"+c.height)}' +
+      'if(++n>1200)clearInterval(t);},250)}' +
+      'window.addEventListener("message",function(ev){var d=ev.data||{};' +
+      'if(d.pa9t==="rom"){begin(d);return}' +
+      'if(d.pa9t!=="cmd")return;' +
+      'if(d.cmd==="input"){put(d.b,!!d.d);return}' +
+      'var e=window.EJS_emulator;if(!e)return;' +
+      'if(d.cmd==="pause"){try{e.pause()}catch(err){}}' +
+      'else if(d.cmd==="resume"){try{e.play()}catch(err){}}' +
+      'else if(d.cmd==="restart"){try{e.gameManager.restart();post("restarted","")}catch(err){}}' +
+      'else if(d.cmd==="savestate"){var st=null;try{st=e.gameManager.getState()}catch(err){}' +
+      'if(st&&st.length)post("state",{data:st,name:d.name||""});else post("state-none","")}' +
+      'else if(d.cmd==="loadstate"){try{e.gameManager.loadState(new Uint8Array(d.data));post("state-loaded","")}catch(err){post("state-none","")}}' +
+      'else if(d.cmd==="sound"){try{var off=!!(e.muted||e.volume===0);' +
+      'if(off){if(!e.volume)e.volume=0.6;e.setVolume(e.volume||0.6)}else{e.setVolume(0)}' +
+      'post("sound",off?"on":"off")}catch(err){}}' +
+      'else if(d.cmd==="adv"){document.body.classList.add("pa9-adv");try{e.menu.open(true)}catch(err){}}' +
+      'else if(d.cmd==="advoff"){document.body.classList.remove("pa9-adv");try{e.menu.close()}catch(err){}}' +
+      '});' +
+      'post("hello","");' +
+      'window.addEventListener("error",function(e){post("error",(e&&e.message)||"script error")},true);' +
+      'window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason,m=(r&&(r.message||r.name))||String(r||"");' +
+      'if(String(m).toLowerCase().indexOf("wake lock")>=0||String(m).toLowerCase().indexOf("wakelock")>=0){e.preventDefault();}});' +
+      '})();<\/script></body></html>';
+  }
+
+  function postToFrame(m) {
+    if (!S.frame || !S.frame.contentWindow) return;
+    try { S.frame.contentWindow.postMessage(m, '*'); } catch (e) {}
+  }
+  function cmd(c, data) {
+    var m = { pa9t: 'cmd', cmd: c };
+    if (data) { for (var k in data) m[k] = data[k]; }
+    postToFrame(m);
+  }
+  function pauseFrame() { if (S.paused) return; S.paused = true; cmd('pause'); }
+  function resumeFrame() { if (!S.paused) return; S.paused = false; cmd('resume'); }
+
+  function onMessage(e) {
+    if (!S.frame || e.source !== S.frame.contentWindow) return;
+    var d = e.data || {};
+    if (!d.pa9) return;
+    var det = d.detail;
+    if (d.pa9 === 'hello') { if (S.pending) { postToFrame(S.pending); } return; }
+    if (d.pa9 === 'stage') { bootStep(String(det || '')); status(String(det || ''), false); }
+    else if (d.pa9 === 'started') { bootDone(det); }
+    else if (d.pa9 === 'error') {
+      if (id('pa9-boot') && !id('pa9-boot').hidden) bootFail('게임을 실행하지 못했습니다', String(det || '알 수 없는 오류'));
+      else status('에뮬레이터 오류: ' + (det || '알 수 없는 오류'), false);
+    }
+    else if (d.pa9 === 'state') { saveStateToDb(det); }
+    else if (d.pa9 === 'state-none') { status(COPY.none, false); }
+    else if (d.pa9 === 'state-loaded') { status('세이브를 불러왔습니다', false); }
+    else if (d.pa9 === 'restarted') { status('처음부터 다시 시작했습니다', false); }
+    else if (d.pa9 === 'sound') { S.soundOn = (det === 'on'); renderSound(); status(S.soundOn ? '소리를 켰습니다' : '소리를 껐습니다', false); }
+  }
+
+  function destroyFrame() {
+    S.tok++;
+    S.pending = null;
+    clearTimeout(S.bootTimer);
+    if (S.frame) {
+      try { S.frame.srcdoc = ''; } catch (e) {}
+      if (S.frame.parentNode) S.frame.parentNode.removeChild(S.frame);
+      S.frame = null;
+    }
+    S.running = false;
+    var stage = id('pa9-stage'); if (stage) { stage.innerHTML = ''; stage.hidden = true; }
+    var idle = id('pa9-idle'); if (idle) idle.hidden = false;
+    var cn = id('pa9-caution'); if (cn) cn.hidden = true;
+    closeLib();
+    bootHide();
+    if (S.screen) S.screen.classList.remove('pa9-play');
+    renderCtrl();
+    tvLayoutLater();
+  }
+
+  function eject() {
+    closeQuick(true);
+    destroyFrame();
+    S.rom = null;
+    info();
+    status('롬을 뺐습니다 · 새 롬을 넣어 주세요', false);
+    sizeUp();
+    if (isFull() && !S.running) syncFs();
+  }
+
+  function caution(sys) {
+    var box = id('pa9-caution'); if (!box) return;
+    var t = id('pa9-caution-t'), b = id('pa9-caution-b');
+    box.hidden = false;
+    var idle = id('pa9-idle'); if (idle) idle.hidden = true;
+    if (t) t.textContent = sys.ko + '는 이 페이지에서 실행되지 않습니다';
+    if (b) b.innerHTML = 'EmulatorJS에서 <b>' + esc(sys.core) + '</b> 는 스레드(SharedArrayBuffer) 전용 코어입니다. ' +
+      '이 사이트는 COOP/COEP 헤더가 없는 GitHub Pages라서 브라우저가 스레드를 열어 주지 않습니다. ' +
+      '다른 ' + (SYSTEMS.length - 2) + '기종은 정상 동작합니다.';
+    status(sys.ko + ' · 스레드 코어(실행 불가)', false);
+  }
+
+  function status(text, sticky) {
+    var osd = id('pa9-osd'); if (!osd) return;
+    clearTimeout(S.osdTimer);
+    if (!text) { osd.classList.remove('show'); osd.textContent = ''; return; }
+    osd.textContent = text;
+    osd.classList.add('show');
+    if (!sticky) S.osdTimer = setTimeout(function () { if (osd) osd.classList.remove('show'); }, 6000);
+  }
+
+  /* ---------------- boot progress on the tube ---------------- */
+  function bootShow(title, sub) {
+    var b = id('pa9-boot'); if (!b) return;
+    b.hidden = false;
+    b.classList.remove('fail');
+    var h = id('pa9-boot-h'), t = id('pa9-boot-t'), a = id('pa9-boot-a'), x = id('pa9-boot-x');
+    if (h) h.textContent = title || '롬 불러오는 중…';
+    if (t) t.textContent = sub || '';
+    if (a) a.hidden = true;
+    if (x) x.hidden = true;
+  }
+  function bootStep(text) {
+    var b = id('pa9-boot');
+    if (!b || b.hidden || b.classList.contains('fail')) return;
+    var t = id('pa9-boot-t');
+    var h = id('pa9-boot-h'); if (h) h.textContent = '롬을 실행하고 있습니다';
+    if (t) t.textContent = text || '';
+  }
+  function bootDone(det) {
+    clearTimeout(S.bootTimer);
+    var b = id('pa9-boot'); if (!b) return;
+    hideSoon(b, 260);
+    var sy = S.rom ? sysOf(S.rom.sys) : null;
+    status('실행 중 · ' + (S.rom ? S.rom.name : 'ROM') + (sy ? ' / ' + sy.ko : '') +
+      (isFull() ? ' · 아래 터치 패드로 조작하세요' : ' · [전체화면]으로 크게 플레이'), false);
+    renderCtrl();
+    tvLayoutLater();
+  }
+  function hideSoon(el, ms) {
+    setTimeout(function () { if (el) el.hidden = true; }, ms);
+  }
+  function bootFail(title, reason) {
+    clearTimeout(S.bootTimer);
+    var b = id('pa9-boot'); if (!b) return;
+    b.hidden = false;
+    b.classList.add('fail');
+    var h = id('pa9-boot-h'), t = id('pa9-boot-t'), a = id('pa9-boot-a'), x = id('pa9-boot-x');
+    if (h) h.textContent = title || '게임을 실행하지 못했습니다';
+    if (t) t.textContent = reason || '';
+    if (a) a.hidden = false;
+    if (x) x.hidden = false;
+    status((title || '실행 실패') + ' · ' + (reason || ''), false);
+    renderCtrl();
+  }
+  function bootHide() {
+    clearTimeout(S.bootTimer);
+    var b = id('pa9-boot'); if (b) { b.hidden = true; b.classList.remove('fail'); }
+  }
+
+  function openSysPick() {
+    var p = id('pa9-syspick'); if (!p) return;
+    renderSys();
+    p.hidden = false;
+  }
+
+  /* ---------------- Korean quick menu ---------------- */
+  function openQuick() {
+    var q = id('pa9-quick'); if (!q || !S.running) return;
+    S.quick = true;
+    q.hidden = false;
+    renderSound();
+    if (S.paused === false) { S.paused = true; cmd('pause'); }
+  }
+  function closeQuick(silent) {
+    var q = id('pa9-quick');
+    if (q) q.hidden = true;
+    var was = S.quick;
+    S.quick = false;
+    if (!silent && was && S.running && S.paused) { S.paused = false; cmd('resume'); }
+    cmd('advoff');
+  }
+  function renderSound() {
+    var b = id('pa9-q-sound');
+    if (b) b.innerHTML = S.soundOn ? '🔊 소리 끄기' : '🔇 소리 켜기';
+  }
+  function quickAction(q) {
+    if (q === 'resume') { closeQuick(); return; }
+    if (q === 'restart') { cmd('restart'); closeQuick(); return; }
+    if (q === 'save') { cmd('savestate', { name: (S.rom && S.rom.name) || 'rom' }); closeQuick(); return; }
+    if (q === 'load') { loadStateFromDb(); closeQuick(); return; }
+    if (q === 'sound') { cmd('sound'); renderSound(); return; }
+    if (q === 'eject') { closeQuick(true); eject(); return; }
+    if (q === 'adv') { closeQuick(true); cmd('adv'); status('고급 에뮬 설정 · 원본 메뉴를 열었습니다', false); return; }
+  }
+
+  /* ---------------- the original PIXEL RUNNER, handed back to the CRT ---------------- */
+  function handRunner() {
+    S.handed = true;
+    if (S.panel) S.panel.hidden = true;
+    var c = id('arcade'); if (c) c.hidden = false;
+    var ns = id('no-signal'); if (ns) ns.hidden = true;
+    var st = id('start'); if (st) { st.disabled = false; st.click(); }
+    var screen = id('screen');
+    if (screen && !S.runnerTip) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pa9-icon pa9-runner-back';
+      b.textContent = '⏏ ROM';
+      b.title = '롬 넣기로 돌아가기';
+      b.style.cssText = 'position:absolute;right:4px;bottom:4px;z-index:6;';
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        S.handed = false;
+        if (S.runnerTip) { S.runnerTip.remove(); S.runnerTip = null; }
+        var cc = id('arcade'); if (cc) cc.hidden = true;
+        var st2 = id('start'); if (st2) st2.textContent = '▶ 게임 시작';
+        sync();
+      });
+      screen.appendChild(b);
+      S.runnerTip = b;
+    }
+    status('PIXEL RUNNER · 화면을 누르거나 스페이스로 점프', false);
+  }
+
+  /* ---------------- fullscreen: the whole television set ---------------- */
+  function isFull() {
+    var s = id('screen');
+    return (!!s && (document.fullscreenElement === s || document.webkitFullscreenElement === s)) || (!!s && s.classList.contains('pa9-faux'));
+  }
+  function toggleFull() {
+    var s = id('screen'); if (!s) return;
+    if (isFull()) { exitFull(); return; }
+    var req = s.requestFullscreen || s.webkitRequestFullscreen;
+    if (req) {
+      var p = req.call(s);
+      if (p && p.catch) p.catch(function () { faux(true); });
+    } else faux(true);
+    clearTimeout(S.fsWait);
+    S.fsWait = setTimeout(syncFs, 120);
+  }
+  function exitFull() {
+    var s = id('screen');
+    if (s && s.classList.contains('pa9-faux')) { faux(false); return; }
+    var fs = document.exitFullscreen || document.webkitExitFullscreen;
+    if (document.fullscreenElement || document.webkitFullscreenElement) { try { fs.call(document); } catch (e) {} }
+  }
+  function faux(on) {
+    var s = id('screen'); if (!s) return;
+    s.classList.toggle('pa9-faux', !!on);
+    document.body.classList.toggle('pa9-lock', !!on);
+    syncFs();
+  }
+  function syncFs() {
+    var s = id('screen'); if (!s) return;
+    var on = isFull();
+    if (on && !S.wasFull) status('');
+    S.wasFull = on;
+    s.classList.toggle('pa9-fs', on);
+    document.body.classList.toggle('pa9-lock', on);
+    renderCtrl();
+    sizeUp();
+    tvLayout();
+  }
+
+  /* size the television case so the picture inside stays exactly 4:3 */
+  function tvLayoutLater() { requestAnimationFrame(function () { tvLayout(); }); }
+  function tvLayout() {
+    var wrap = id('pa9'); if (!wrap) return;
+    var tv = id('pa9-tv'), box = id('pa9-box'), bar = $('.pa9-tv-bar', wrap);
+    var full = isFull();
+    if (box) { box.style.width = ''; box.style.height = ''; }
+    if (tv) { tv.style.width = ''; tv.style.height = ''; tv.style.padding = ''; }
+    if (bar) bar.style.height = '';
+    if (!full || !tv || !box) { sizeUp(); return; }
+    var main = $('.pa9-main', wrap);
+    var r = main ? main.getBoundingClientRect() : { width: 0, height: 0 };
+    var W = r.width, H = r.height;
+    if (!W || !H) return;
+    var s = W * 0.97, bs = 0, tb = 0, bb = 0, i;
+    for (i = 0; i < 6; i++) {
+      bs = clamp(8, s * 0.055, 54);
+      tb = clamp(8, s * 0.045, 40);
+      bb = clamp(32, 0.16 * (s * 0.75), 92);
+      var sw = W * 0.97 - 2 * bs;
+      var sh = (H * 0.96 - tb - bb) / 0.75;
+      var ns = Math.max(120, Math.min(sw, sh));
+      if (Math.abs(ns - s) < 0.6) { s = ns; break; }
+      s = ns;
+    }
+    bs = Math.round(bs); tb = Math.round(tb); bb = Math.round(bb);
+    var sw2 = Math.round(s), sh2 = Math.round(s * 0.75);
+    box.style.width = sw2 + 'px';
+    box.style.height = sh2 + 'px';
+    tv.style.width = (sw2 + bs * 2) + 'px';
+    tv.style.height = (sh2 + tb + bb) + 'px';
+    tv.style.padding = tb + 'px ' + bs + 'px ' + bb + 'px';
+    if (bar) bar.style.height = bb + 'px';
+    sizeUp();
+  }
+
+  function sizeUp() {
+    var wrap = id('pa9'); if (!wrap) return;
+    var box = id('pa9-box');
+    var r = (box || wrap).getBoundingClientRect();
+    var w = r.width || 0, h = r.height || 0;
+    var size = (w && w < 260) || (h && h < 200) ? 's' : ((w && w < 460) || (h && h < 340) ? 'm' : 'l');
+    wrap.setAttribute('data-size', size);
+  }
+
+  function renderCtrl() {
+    var running = S.running && !S.handed;
+    var save = id('pa9-save'), ej = id('pa9-eject'), me = id('pa9-menu'), ex = id('pa9-exit'), fu = id('pa9-full');
+    if (save) save.hidden = !(running && S.rom && S.rom.blob && !S.rom.id);
+    if (ej) ej.hidden = !running;
+    if (me) me.hidden = !running;
+    if (ex) ex.hidden = !isFull();
+    if (fu) fu.hidden = isFull();
+  }
+
+  /* ---------------- browser-local rom shelf (IndexedDB) ---------------- */
+  function openDb() {
+    if (S.db) return Promise.resolve(S.db);
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open(DB_NAME, 2);
+      r.onupgradeneeded = function () {
+        var db = r.result;
+        if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
+        if (!db.objectStoreNames.contains(DB_STATES)) db.createObjectStore(DB_STATES, { keyPath: 'id' });
+      };
+      r.onsuccess = function () { S.db = r.result; res(S.db); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function dbAll(store) {
+    return openDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var r = db.transaction(store, 'readonly').objectStore(store).getAll();
+        r.onsuccess = function () { res(r.result || []); };
+        r.onerror = function () { rej(r.error); };
+      });
+    });
+  }
+  function dbPut(store, rec) {
+    return openDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var t = db.transaction(store, 'readwrite');
+        t.objectStore(store).put(rec);
+        t.oncomplete = function () { res(); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  function dbGet(store, key) {
+    return openDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var r = db.transaction(store, 'readonly').objectStore(store).get(key);
+        r.onsuccess = function () { res(r.result || null); };
+        r.onerror = function () { rej(r.error); };
+      });
+    });
+  }
+  function dbDel(store, key) {
+    return openDb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var t = db.transaction(store, 'readwrite');
+        t.objectStore(store).delete(key);
+        t.oncomplete = function () { res(); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  function libAll() { return dbAll(DB_STORE); }
+  function findLib(rid) {
+    if (!S.lib) return null;
+    for (var i = 0; i < S.lib.length; i++) if (S.lib[i].id === rid) return S.lib[i];
+    return null;
+  }
+
+  function renderLib() {
+    var tools = id('pa9-lib'), inline = id('pa9-ilist'), n1 = id('pa9-lib-n'), n2 = id('pa9-t-lib-n');
+    if (tools) tools.innerHTML = '<div class="pa9-note">불러오는 중…</div>';
+    libAll().then(function (list) {
+      list.sort(function (a, b) { return (b.added || 0) - (a.added || 0); });
+      S.lib = list;
+      if (n1) n1.textContent = list.length;
+      if (n2) n2.textContent = list.length;
+      if (tools) {
+        tools.innerHTML = list.length ? list.map(function (r) {
+          return '<div class="pa9-librow"><b>' + esc(r.name) + '</b><span class="pa9-note">' + esc(sysOf(r.sys).ko) + ' · ' + fmtSize(r.size) + '</span>' +
+            '<button type="button" class="pa9-chip" data-lib-play="' + esc(r.id) + '">실행</button>' +
+            '<button type="button" class="pa9-chip" data-lib-del="' + esc(r.id) + '">삭제</button></div>';
+        }).join('') : '<div class="pa9-note">아직 저장한 롬이 없습니다.</div>';
+      }
+      renderIdleLib();
+    }).catch(function () {
+      if (tools) tools.innerHTML = '<div class="pa9-note">이 브라우저에서는 보관함을 쓸 수 없습니다.</div>';
+      var inline2 = id('pa9-ilist');
+      if (inline2) inline2.innerHTML = '<div class="pa9-note">이 브라우저에서는 보관함을 쓸 수 없습니다.</div>';
+    });
+  }
+  function renderIdleLib() {
+    var inline = id('pa9-ilist'); if (!inline) return;
+    var list = S.lib || [];
+    var head = '<div class="pa9-il-top"><span class="pa9-il-h">내 보관함 (' + list.length + ') · 이 브라우저에만</span>' +
+      '<button type="button" class="pa9-chip" id="pa9-il-back">← 돌아가기</button></div>';
+    if (!list.length) {
+      inline.innerHTML = head + '<div class="pa9-note">아직 저장한 롬이 없습니다 · 롬을 실행한 뒤 위쪽 [보관함 저장]을 누르면 여기에 남습니다.</div>';
+      return;
+    }
+    inline.innerHTML = head + list.map(function (r) {
+      return '<div class="pa9-librow"><b>' + esc(r.name) + '</b><span class="pa9-note">' + esc(sysOf(r.sys).ko) + ' · ' + fmtSize(r.size) + '</span>' +
+        '<button type="button" class="pa9-chip go" data-lib-play="' + esc(r.id) + '">▶ 실행</button>' +
+        '<button type="button" class="pa9-chip" data-lib-del="' + esc(r.id) + '">삭제</button></div>';
+    }).join('');
+  }
+  function openLib() {
+    var il = id('pa9-ilist'), idle = id('pa9-idle');
+    if (!il || !idle) return;
+    renderIdleLib();
+    il.hidden = false;
+    idle.classList.add('lib-open');
+  }
+  function closeLib() {
+    var il = id('pa9-ilist'), idle = id('pa9-idle');
+    if (il) il.hidden = true;
+    if (idle) idle.classList.remove('lib-open');
+  }
+
+  function saveRom(rom) {
+    if (!rom || !rom.blob) return;
+    if (!rom.id) rom.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    var rec = { id: rom.id, name: rom.name, sys: rom.sys, size: rom.size || rom.blob.size || 0, added: Date.now(), blob: rom.blob };
+    dbPut(DB_STORE, rec).then(function () {
+      renderLib();
+      renderCtrl();
+      status(COPY.save, true);
+      openLib();
+    }).catch(function (err) {
+      status('보관함 저장 실패: ' + ((err && err.message) || '저장 공간이 부족합니다'), false);
+    });
+  }
+  function saveCurrent() { if (S.rom) saveRom(S.rom); }
+
+  function stateKey() {
+    var r = S.rom;
+    return 'st:' + (r ? (r.name + '|' + sysOf(r.sys).core) : 'rom');
+  }
+  function saveStateToDb(det) {
+    if (!det || !det.data) return;
+    var data = det.data;
+    dbPut(DB_STATES, { id: stateKey(), name: (S.rom && S.rom.name) || 'rom', added: Date.now(), data: data }).then(function () {
+      status('세이브 저장됨 · [메뉴] → [세이브 불러오기]로 복원할 수 있습니다', true);
+    }).catch(function () { status('세이브를 저장하지 못했습니다', false); });
+  }
+  function loadStateFromDb() {
+    dbGet(DB_STATES, stateKey()).then(function (rec) {
+      if (!rec) { status(COPY.none, false); return; }
+      cmd('loadstate', { data: rec.data });
+      S.paused = false;
+    }).catch(function () { status('세이브를 불러오지 못했습니다', false); });
+  }
+
+  function delRom(rid) {
+    if (!rid) return;
+    if (!window.confirm('이 보관함에서 롬을 삭제할까요? (기기의 원본 파일은 그대로 남습니다)')) return;
+    dbDel(DB_STORE, rid).then(function () { renderLib(); status('보관함에서 삭제했습니다', false); }).catch(function () { status('삭제하지 못했습니다', false); });
+  }
+
+  /* ---------------- boot ---------------- */
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+
+  window.PA9 = {
+    version: VERSION,
+    open: openPanel,
+    sys: function () { return S.sys; },
+    frame: function () { return S.frame; },
+    state: function () {
+      var b = id('pa9-box'), tv = id('pa9-tv');
+      return {
+        open: S.open, running: S.running, sys: S.sys, full: isFull(), threads: THREADS_OK, handed: S.handed,
+        rom: S.rom ? { name: S.rom.name, sys: S.rom.sys, size: S.rom.size || 0, id: S.rom.id || null } : null,
+        libCount: (S.lib || []).length,
+        boot: id('pa9-boot') ? !id('pa9-boot').hidden : false,
+        quick: id('pa9-quick') ? !id('pa9-quick').hidden : false,
+        box: b ? { w: Math.round(b.getBoundingClientRect().width), h: Math.round(b.getBoundingClientRect().height) } : null,
+        tv: tv ? { w: Math.round(tv.getBoundingClientRect().width), h: Math.round(tv.getBoundingClientRect().height) } : null
+      };
+    },
+    launch: launch,
+    eject: eject,
+    full: toggleFull,
+    systems: SYSTEMS
+  };
+})();
