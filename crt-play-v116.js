@@ -17,7 +17,11 @@
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.14';
+  var VERSION = 'v1.16';
+  /* 06 PLAY 코어: 에뮬레이터 본체(EmulatorJS)는 CDN 그대로 쓰고, 사이트에 직접
+     빌드해 올린 코어만 EJS_paths 로 파일 단위 교체한다. 값은 cores/ 아래 파일의
+     접두어. 목록에 없는 코어는 CDN 코어를 그대로 내려받는다. */
+  var HOSTED = { bluemsx: 'cores/bluemsx', mame2003_plus: 'cores/mame2003_plus' };
   var LS_SYS = 'pa9.system';
   var DB_NAME = 'pixel-archive-play';
   var DB_STORE = 'roms';
@@ -29,9 +33,9 @@
 
   /* Core names verified against https://cdn.emulatorjs.org/stable/data/cores/ */
   var SYSTEMS = [
-    { id: 'arcade', core: 'fbneo',            ko: '아케이드',        en: 'ARCADE / FBNeo',      exts: ['zip', '7z'],                        hint: 'FBNeo · 게임별 .zip 세트' },
+    { id: 'arcade', core: 'fbneo',            ko: '아케이드',        en: 'ARCADE / FBNeo',      exts: ['zip', '7z'],                        hint: 'FBNeo · 게임별 .zip 세트', bios: true },
     { id: 'mame',   core: 'mame2003_plus',    ko: '아케이드 MAME',   en: 'MAME 2003 PLUS',      exts: ['zip'],                              hint: 'MAME 2003+ · 구형 세트' },
-    { id: 'neogeo', core: 'fbneo',            ko: '네오지오',        en: 'NEO GEO AES / MVS',   exts: ['zip'],                              hint: 'AES·MVS · 게임별 .zip' },
+    { id: 'neogeo', core: 'fbneo',            ko: '네오지오',        en: 'NEO GEO AES / MVS',   exts: ['zip'],                              hint: 'AES·MVS · 게임별 .zip', bios: true },
     { id: 'nes',    core: 'fceumm',           ko: '패미컴',          en: 'FAMICOM / NES',       exts: ['nes', 'fds', 'unf', 'unif'],        hint: '.nes · .fds' },
     { id: 'snes',   core: 'snes9x',           ko: '슈퍼 패미컴',     en: 'SUPER FAMICOM',       exts: ['sfc', 'smc', 'swc', 'fig'],         hint: '.sfc · .smc' },
     { id: 'md',     core: 'genesis_plus_gx',  ko: '메가 드라이브',   en: 'MEGA DRIVE',          exts: ['md', 'gen', 'smd', 'bin'],          hint: '.md · .gen · .bin' },
@@ -41,6 +45,7 @@
     { id: 'ngp',    core: 'mednafen_ngp',     ko: '네오지오 포켓',   en: 'NEO GEO POCKET / C',  exts: ['ngp', 'ngc'],                       hint: '.ngp · .ngc' },
     { id: 'ws',     core: 'mednafen_wswan',   ko: '원더스완',        en: 'WONDER SWAN / COLOR', exts: ['ws', 'wsc'],                        hint: '.ws · .wsc' },
     { id: 'pce',    core: 'mednafen_pce',     ko: 'PC 엔진',         en: 'PC ENGINE',           exts: ['pce', 'sgx'],                       hint: '.pce · .sgx' },
+    { id: 'msx',    core: 'bluemsx',         ko: 'MSX',             en: 'MSX / MSX2',          exts: ['rom', 'mx1', 'mx2', 'dsk', 'cas', 'm3u', 'zip', 'sg', 'sc', 'col'], hint: '.rom · .dsk · .cas', bios: true },
     { id: 'n64',    core: 'mupen64plus_next', ko: '닌텐도 64',       en: 'NINTENDO 64',         exts: ['z64', 'n64', 'v64'],                hint: '.z64 · .n64 (용량 큼)' },
     { id: 'psx',    core: 'pcsx_rearmed',     ko: '플레이스테이션',  en: 'PLAYSTATION',         exts: ['chd', 'pbp', 'cue', 'iso', 'img'],  hint: '.chd · .pbp · .cue', bios: true },
     { id: 'saturn', core: 'yabause',          ko: '세가 새턴',       en: 'SEGA SATURN',         exts: ['cue', 'iso', 'chd', 'mds', 'ccd', 'zip'], hint: '.chd · .cue · .iso', bios: true },
@@ -105,6 +110,28 @@
     return t + (((c - 0xac00) % 28) ? '으로' : '로');
   }
   function isZipName(n) { var e = extOf(n); return e === 'zip' || e === '7z'; }
+  /* 사이트에 직접 올린 코어 파일 경로 (없으면 null → CDN 코어) */
+  function corePaths(core) {
+    var base = HOSTED[core]; if (!base) return null;
+    var p = {}, pre = location.href.replace(/[^/]*$/, '');
+    p[core + '-wasm.data'] = pre + base + '-wasm.data';
+    p[core + '-legacy-wasm.data'] = pre + base + '-legacy-wasm.data';
+    p[core + '.json'] = pre + base + '.json';
+    return p;
+  }
+  /* MSX 기종 선택 (블루MSX 코어 옵션 bluemsx_msxtype) */
+  var MSX_TYPES = ['Auto', 'MSX', 'MSX2', 'MSX2+', 'MSXturboR'];
+  function msxType() {
+    var v = '';
+    try { v = localStorage.getItem('pa9.msx') || ''; } catch (e) {}
+    return MSX_TYPES.indexOf(v) >= 0 ? v : 'Auto';
+  }
+  function msxOptions() {
+    var cur = msxType();
+    return MSX_TYPES.map(function (t) {
+      return '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + t + '</option>';
+    }).join('');
+  }
 
   /* ---------------- watch the home screen ---------------- */
   function boot() {
@@ -252,9 +279,9 @@
               '</div>' +
               '<div class="pa9-ilist" id="pa9-ilist" hidden></div>' +
               '<div class="pa9-samples" id="pa9-samples"></div>' +
-              '<div class="pa9-arcadenote" id="pa9-arcade-note" hidden>한글 패치·클론 롬은 파일 체크섬이 원본과 달라 FBNeo가 거부할 수 있습니다. ' +
-                '<b>부모 롬(ddonpach.zip 등)을 함께 선택</b>하거나 <b>[MAME로 실행]</b>으로 전환해 보세요. ' +
-                'FBNeo의 패치 롬 허용 옵션은 기본 켜짐이지만 system/fbneo/patched 폴더에 넣은 파일만 해당합니다.</div>' +
+              '<div class="pa9-arcadenote" id="pa9-arcade-note" hidden>한글 패치·클론 롬은 파일 체크섬이 원본과 달라 FBNeo가 그냥은 거부합니다. ' +
+                '실행에 실패하면 안내창의 <b>[한글 패치 롬으로 실행]</b>을 눌러 주세요 — 같은 롬을 패치 폴더에 넣어 체크섬을 무시하고 엽니다. ' +
+                '<b>부모 롬(ddonpach.zip 등)을 함께 선택</b>하거나 <b>[MAME로 실행]</b>으로 바꿔 볼 수도 있습니다.</div>' +
               '<div class="pa9-note">롬은 서버로 올라가지 않고 이 브라우저 안에서만 열립니다 · <b>' + SYSTEMS.length + '기종</b> · 한글 메뉴</div>' +
             '</div>' +
             '<div class="pa9-stage" id="pa9-stage" hidden></div>' +
@@ -267,6 +294,7 @@
                   '<button type="button" class="pa9-btn go" id="pa9-retry">다시 시도</button>' +
                   '<button type="button" class="pa9-btn" id="pa9-other">다른 기종으로 실행</button>' +
                   '<button type="button" class="pa9-btn" id="pa9-boot-mame" hidden>MAME로 실행</button>' +
+                  '<button type="button" class="pa9-btn" id="pa9-boot-patch" hidden>한글 패치 롬으로 실행</button>' +
                 '</div>' +
                 '<button type="button" class="pa9-boot-x" id="pa9-boot-x" hidden>닫기</button>' +
               '</div>' +
@@ -354,7 +382,9 @@
       '<div class="pa9-note">BIOS · 부모 롬 (선택) · <b id="pa9-bios-n">없음</b></div>' +
       '<div class="pa9-row2"><button type="button" class="pa9-btn" id="pa9-bios-pick">BIOS 파일 넣기</button>' +
       '<button type="button" class="pa9-btn" id="pa9-bios-del">BIOS 지우기</button>' +
-      '<span class="pa9-note">세가 새턴 sega_101.bin · PS1 scph5501.bin · 네오지오 neogeo.zip</span></div>' +
+      '<span class="pa9-note">세가 새턴 sega_101.bin · PS1 scph5501.bin · MSX MSX.ROM/MSX2.ROM · 네오지오 neogeo.zip</span></div>' +
+      '<div class="pa9-row2" id="pa9-msx-row" hidden><label class="pa9-syswrap">MSX 기종 <select class="pa9-sel" id="pa9-msx">' + msxOptions() + '</select></label>' +
+      '<span class="pa9-note">MSX2+ 로 두면 대부분의 .rom · .dsk 가 실행됩니다 (BIOS 없으면 C-BIOS)</span></div>' +
       '<div class="pa9-note">내 롬 보관함 (<b id="pa9-t-lib-n">0</b>) · 이 브라우저(IndexedDB)에만</div>' +
       '<div class="pa9-lib" id="pa9-lib"></div>' +
       '<div class="pa9-help"><b>세가 새턴</b>은 BIOS(sega_101.bin)를 넣으면 게임이 켜집니다 · <b>PS1</b> 은 BIOS가 필요합니다(아래 고급 에뮬 설정 → Settings → BIOS). ' +
@@ -376,6 +406,18 @@
       if (list.length) handleFiles(list);
     });
     id('pa9-bios-pick').addEventListener('click', function (e) { e.stopPropagation(); id('pa9-bios-file').click(); });
+    var msxSel = id('pa9-msx');
+    if (msxSel) msxSel.addEventListener('change', function (e) {
+      e.stopPropagation();
+      try { localStorage.setItem('pa9.msx', this.value); } catch (err) {}
+      status('MSX 기종 · ' + this.value + ' (다음 실행부터 적용)', false);
+    });
+    id('pa9-boot-patch').addEventListener('click', function (e) {
+      e.stopPropagation();
+      S.patch = true;
+      bootHide();
+      if (S.rom) launch(S.rom, true);
+    });
     id('pa9-bios-file').addEventListener('change', function () {
       var f = this.files && this.files[0];
       this.value = '';
@@ -545,6 +587,8 @@
     if (lab) lab.textContent = sysOf(S.sys).ko + ' · ' + sysOf(S.sys).core;
     var note = id('pa9-arcade-note');
     if (note) note.hidden = !(S.sys === 'arcade' || S.sys === 'neogeo');
+    var msxRow = id('pa9-msx-row');
+    if (msxRow) msxRow.hidden = (S.sys !== 'msx');
   }
 
   function renderSamples() {
@@ -818,6 +862,7 @@
   /* ---------------- emulator ---------------- */
   function launch(rom, force) {
     if (!rom) return;
+    if (!force) S.patch = false;
     var sys = sysOf(rom.sys);
     if (sys.threads && !THREADS_OK && !force) { handoff(sys, rom); return; }
     if (!sys.bios) { launchNow(rom, sys, null); return; }
@@ -857,6 +902,24 @@
 
     var token = ++S.tok;
     var payload = { pa9t: 'rom', name: rom.name, fileName: fullNameOf(rom), core: sys.core, threads: !!(sys.threads && THREADS_OK), url: rom.url || '' };
+    var paths = corePaths(sys.core); if (paths) payload.paths = paths;
+    if (sys.id === 'msx') {
+      payload.opt = { 'bluemsx_msxtype': msxType() };
+      /* blueMSX 는 Machines/Databases 폴더가 있어야 부팅된다. EmulatorJS 4.2.3 은
+         코어 .data 안의 폴더를 풀지 않으므로 zip 두 개를 따로 내려받아 시스템 폴더에 푼다. */
+      var pre = location.href.replace(/[^/]*$/, '');
+      payload.assets = {
+        'Machines/': pre + 'cores/bluemsx-Machines.zip',
+        'Databases/': pre + 'cores/bluemsx-Databases.zip'
+      };
+      /* EJS 가 .rom/.dsk 를 디스크로 오인해 .cue 를 만들어 넘기지 않도록 */
+      payload.noCue = true;
+    }
+    /* 한글 패치 아케이드 롬: 같은 파일을 system/fbneo/patched 폴더에도 넣어
+       FBNeo가 체크섬을 무시하고 열도록 한다 (S.patch 는 실패 뒤 다시 시도할 때만) */
+    if (S.patch && (sys.id === 'arcade' || sys.id === 'neogeo') && rom.blob) {
+      payload.patch = rom.blob; payload.patchName = fullNameOf(rom);
+    }
     if (bios && bios.blob) { payload.bios = bios.blob; payload.biosName = bios.name || 'bios.bin'; }
     if (rom.parent) { payload.parent = rom.parent; payload.parentName = rom.parentName || 'parent.zip'; }
     var ready;
@@ -912,15 +975,19 @@
       'if(o.blob){try{objUrl=URL.createObjectURL(o.blob);src=objUrl}catch(e){post("error","롬 파일을 열지 못했습니다: "+((e&&e.message)||e));return}}' +
       'if(!src){post("error","롬 데이터가 비어 있습니다");return}' +
       // BIOS·부모 롬은 '이름을 그대로' 시스템 폴더에 먼저 넣는다 (EJS_biosUrl 은 File 을 받으면 멈춘다)
-      'if(o.bios||o.parent){try{window.EJS_externalFiles={};' +
-      'if(o.bios){window.EJS_externalFiles[o.biosName||"bios.bin"]=URL.createObjectURL(new Blob([o.bios]))}' +
-      'if(o.parent){window.EJS_externalFiles[o.parentName||"parent.zip"]=URL.createObjectURL(new Blob([o.parent]))}' +
-      '}catch(e){}}' +
+      'try{var EF={};if(o.bios){EF[o.biosName||"bios.bin"]=URL.createObjectURL(new Blob([o.bios]))}' +
+      'if(o.parent){EF[o.parentName||"parent.zip"]=URL.createObjectURL(new Blob([o.parent]))}' +
+      'if(o.patch){EF["fbneo/patched/"+(o.patchName||"rom.zip")]=URL.createObjectURL(new Blob([o.patch]))}' +
+      'if(o.assets){for(var ak in o.assets)EF[ak]=o.assets[ak]}' +
+      'if(Object.keys(EF).length)window.EJS_externalFiles=EF}catch(e){}' +
+      'if(o.paths)try{window.EJS_paths=o.paths}catch(e){}' +
+      'if(o.noCue)window.EJS_disableCue=true;' +
       'window.EJS_player="#game";window.EJS_core=o.core;window.EJS_gameUrl=src;' +
       'window.EJS_pathtodata="' + CDN + '";window.EJS_startOnLoaded=true;' +
       'window.EJS_threads=!!o.threads;window.EJS_color="' + ACCENT + '";' +
       'window.EJS_volume=0.6;window.EJS_gameName=o.fileName||o.name||"ROM";' +
-      'window.EJS_defaultOptions={"virtual-gamepad":"disabled"};' +
+      'var OPT={"virtual-gamepad":"disabled"};if(o.opt){for(var ok in o.opt)OPT[ok]=o.opt[ok]}' +
+      'window.EJS_defaultOptions=OPT;' +
       'post("stage","에뮬레이터 코어 로딩 중…");' +
       'var s=document.createElement("script");s.src="' + CDN + 'loader.js";' +
       's.onload=function(){post("stage","에뮬레이터 시작 중…");watch()};' +
@@ -1141,6 +1208,8 @@
     if (t) t.textContent = reason || '';
     if (a) a.hidden = false;
     if (x) x.hidden = false;
+    var pb = id('pa9-boot-patch');
+    if (pb) pb.hidden = !(S.rom && (S.rom.sys === 'arcade' || S.rom.sys === 'neogeo') && !!S.rom.blob && !S.patch);
     status((title || '실행 실패') + ' · ' + (reason || ''), false);
     renderCtrl();
   }
