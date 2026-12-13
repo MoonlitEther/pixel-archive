@@ -88,7 +88,7 @@ build_custom() {
         i=$((i+1))
         printf -v suffix '%03d' "$i"
         curl -L --retry 3 --retry-delay 5 -o "$BLD/compile/src-$name/src.archive.$suffix" "$part"
-      done < <(printf '%s' "$src" | tr '|' '\n')
+      done < <(printf '%s\n' "$src" | tr '|' '\n')
       archive="$BLD/compile/src-$name/src.archive.001"
     else
       case "$src" in
