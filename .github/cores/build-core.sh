@@ -57,6 +57,15 @@ if start >= 0:
 PYPATCH
       grep -n 'rxml' "$name/Makefile.common" || true )
   fi
+  if [ "$name" = "fbneo" ]; then
+    # Upstream FBNeo has no Korean-translated romsets, so Dai Makai-Mura's Korean
+    # patch (daimakaik) is rejected with "Romset is unknown.".  Register the
+    # translation driver in the driver source and in the pre-generated
+    # driverlist.h before compiling.
+    ( mkdir -p "$BLD/compile"; cd "$BLD/compile"
+      [ -d "$name" ] || git clone --depth 1 https://github.com/EmulatorJS/FBNeo.git "$name" )
+    python3 "$ROOT/.github/cores/fbneo-korean.py" "$BLD/compile/$name"
+  fi
   log "Building $name from EmulatorJS/build"
   ( cd "$BLD" && bash build.sh --core="$name" )
   endlog
