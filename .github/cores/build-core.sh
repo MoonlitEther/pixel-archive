@@ -34,6 +34,15 @@ fix_build_json() {
 
 build_upstream() {
   local name="$1"
+  if [ "$name" = "bluemsx" ]; then
+    # The blueMSX fork links its own copy of libretro-common rxml, which the
+    # RetroArch frontend already provides -> duplicate symbols at link time.
+    # Drop the core's copy; the frontend satisfies the symbols.
+    ( mkdir -p "$BLD/compile"; cd "$BLD/compile"
+      [ -d "$name" ] || git clone --depth 1 https://github.com/EmulatorJS/blueMSX-libretro.git "$name"
+      sed -i 's|^SOURCES_C += \$(LIBRETRO_COMM_DIR)/formats/xml/rxml.c|# patched out by pixel-archive build: rxml comes from the frontend|' "$name/Makefile.common"
+      grep -n 'rxml' "$name/Makefile.common" || true )
+  fi
   log "Building $name from EmulatorJS/build"
   ( cd "$BLD" && bash build.sh --core="$name" )
   endlog
