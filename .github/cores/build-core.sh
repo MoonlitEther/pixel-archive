@@ -101,6 +101,19 @@ build_custom() {
       *.tar.xz)       tar -xJf "$archive" -C "$BLD/compile/src-$name" ;;
       *)              ( cd "$BLD/compile/src-$name" && 7z x -y "$archive" >/dev/null ) ;;
     esac
+    # 7z 안에 다시 tar 가 들어 있는 경우가 있다 (DsNo MAME2003+ 배포본)
+    local nested round
+    for round in 1 2 3; do
+      nested="$(find "$BLD/compile/src-$name" -maxdepth 1 -type f \( -name '*.tar' -o -name '*.tar.gz' -o -name '*.tgz' -o -name '*.tar.xz' \) | head -1)"
+      [ -n "$nested" ] || break
+      echo "unwrapping $nested"
+      case "$nested" in
+        *.tar.gz|*.tgz) tar -xzf "$nested" -C "$BLD/compile/src-$name" ;;
+        *.tar.xz)       tar -xJf "$nested" -C "$BLD/compile/src-$name" ;;
+        *)              tar -xf "$nested" -C "$BLD/compile/src-$name" ;;
+      esac
+      rm -f "$nested"
+    done
     local inner
     inner="$(find "$BLD/compile/src-$name" -mindepth 1 -maxdepth 1 -type d | head -1)"
     if [ -n "$inner" ]; then mv "$inner" "$BLD/compile/$name"
