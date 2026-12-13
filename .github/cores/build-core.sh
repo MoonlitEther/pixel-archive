@@ -114,11 +114,17 @@ build_custom() {
       esac
       rm -f "$nested"
     done
-    local inner
-    inner="$(find "$BLD/compile/src-$name" -mindepth 1 -maxdepth 1 -type d | head -1)"
-    if [ -n "$inner" ]; then mv "$inner" "$BLD/compile/$name"
-    else mv "$BLD/compile/src-$name" "$BLD/compile/$name"; fi
-    rm -rf "$BLD/compile/src-$name"
+    # 소스 루트에 바로 Makefile 이 있으면 그 디렉터리가 코어 소스다 (.git 은 무시)
+    if [ -f "$BLD/compile/src-$name/$makefile_path/$makefile" ]; then
+      mv "$BLD/compile/src-$name" "$BLD/compile/$name"
+    else
+      local inner
+      inner="$(find "$BLD/compile/src-$name" -mindepth 1 -maxdepth 1 -type d -not -name '.*' | head -1)"
+      if [ -n "$inner" ]; then mv "$inner" "$BLD/compile/$name"
+      else mv "$BLD/compile/src-$name" "$BLD/compile/$name"; fi
+      rm -rf "$BLD/compile/src-$name"
+    fi
+    echo "source dir: $(ls "$BLD/compile/$name" | head -8 | tr '\n' ' ')"
     ls "$BLD/compile/$name" | head -20
     endlog
   fi
