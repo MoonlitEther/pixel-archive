@@ -91,6 +91,9 @@ def insert_after(text, anchor, addition, label):
     return text[:i] + addition + text[i:]
 
 
+CONFIG = '\t{ "daimakaik"     , CPS_B_01    , mapper_DM22A , 0, NULL                },\n'
+
+
 def main():
     root = pathlib.Path(sys.argv[1])
     dcps1 = root / 'src/burn/drv/capcom/d_cps1.cpp'
@@ -98,6 +101,11 @@ def main():
 
     s = dcps1.read_text(encoding='utf-8', errors='surrogateescape')
     s = insert_after(s, 'STD_ROM_FN(Daimakai)\n\n', ROMDESC, 'DaimakaikRomDesc')
+    # ConfigTable entry: without it SetGameConfig() finds no CPS-B id / gfx mapper
+    # for the new set name and the game runs with a black screen.
+    s = insert_after(
+        s, '\t{ "daimakai"      , CPS_B_01    , mapper_DM22A , 0, NULL                },\n',
+        CONFIG, 'ConfigTable entry')
     i = s.find('struct BurnDriver BurnDrvCpsDaimakai = {')
     if 'BurnDrvCpsDaimakaik = {' in s:
         print('already present: BurnDrvCpsDaimakaik')
