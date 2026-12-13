@@ -17,7 +17,7 @@
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.16';
+  var VERSION = 'v1.19';
   /* 06 PLAY 코어: 에뮬레이터 본체(EmulatorJS)는 CDN 그대로 쓰고, 사이트에 직접
      빌드해 올린 코어만 EJS_paths 로 파일 단위 교체한다. 값은 cores/ 아래 파일의
      접두어. 목록에 없는 코어는 CDN 코어를 그대로 내려받는다. */
@@ -110,13 +110,19 @@
     return t + (((c - 0xac00) % 28) ? '으로' : '로');
   }
   function isZipName(n) { var e = extOf(n); return e === 'zip' || e === '7z'; }
-  /* 사이트에 직접 올린 코어 파일 경로 (없으면 null → CDN 코어) */
+  /* 사이트에 직접 올린 코어 파일 경로 (없으면 null → CDN 코어)
+     코어를 새로 빌드해 교체하면 그 기종의 CORE_VER 를 반드시 올린다. EmulatorJS 는
+     내려받은 코어를 IndexedDB('EmulatorJS-core')에 '파일 이름 그대로' 저장하고, 옆에
+     적어 둔 buildStart 가 cores/<core>.json 과 같으면 다시 내려받지 않는다. 그래서
+     URL 에 버전을 붙여(HTTP 캐시 회피) + cores/<core>.json 의 buildStart 를 새 값으로
+     올려야(IndexedDB 캐시 회피) 기존 방문자도 새 코어를 받는다. 둘 다 필요하다. */
+  var CORE_VER = { fbneo: '119', mame2003_plus: '116', bluemsx: '116' };
   function corePaths(core) {
     var base = HOSTED[core]; if (!base) return null;
-    var p = {}, pre = location.href.replace(/[^/]*$/, '');
-    p[core + '-wasm.data'] = pre + base + '-wasm.data';
-    p[core + '-legacy-wasm.data'] = pre + base + '-legacy-wasm.data';
-    p[core + '.json'] = pre + base + '.json';
+    var p = {}, pre = location.href.replace(/[^/]*$/, ''), q = '?v=' + (CORE_VER[core] || '1');
+    p[core + '-wasm.data'] = pre + base + '-wasm.data' + q;
+    p[core + '-legacy-wasm.data'] = pre + base + '-legacy-wasm.data' + q;
+    p[core + '.json'] = pre + base + '.json' + q;
     return p;
   }
   /* MSX 기종 선택 (블루MSX 코어 옵션 bluemsx_msxtype) */
