@@ -1,4 +1,9 @@
-/* PIXEL ARCHIVE v1.14 — 06 PLAY: one CRT in the game room, many systems.
+/* PIXEL ARCHIVE v1.20 — 06 PLAY: one CRT in the game room, many systems.
+   v1.20 fixes the fullscreen picture on the real photograph: the portrait glass
+   rect is the untouched 1024x1536 photo again (the home 1.10x cut-out coordinates
+   had pushed the game up over the top and side bezels), both photos are measured
+   around the whole set so the top of the television is no longer shaved off, and
+   the glass is clipped to its rounded corners (crt-play-v120.css).
    v1.14 is the fix pass from the full emulator audit. The rom keeps its real file
    name all the way into the core (SMS/Mega Drive/Game Gear/PS1/Saturn single files
    used to arrive without an extension and boot to a black screen), stored (unpacked)
@@ -17,7 +22,7 @@
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.19';
+  var VERSION = 'v1.20';
   /* 06 PLAY 코어: 에뮬레이터 본체(EmulatorJS)는 CDN 그대로 쓰고, 사이트에 직접
      빌드해 올린 코어만 EJS_paths 로 파일 단위 교체한다. 값은 cores/ 아래 파일의
      접두어. 목록에 없는 코어는 CDN 코어를 그대로 내려받는다. */
@@ -1349,12 +1354,12 @@
     room: {
       w: 1439, h: 810,
       scr:  [0.3822099, 0.2185185, 0.2640723, 0.3086420],
-      body: [0.3488534, 0.1617284, 0.3328699, 0.4703704]
+      body: [0.3360000, 0.1280000, 0.3660000, 0.4870000]
     },
     tall: {
       w: 1024, h: 1536,
-      scr:  [0.2643000, 0.3070500, 0.4752000, 0.2398000],
-      body: [0.2402344, 0.2981771, 0.5253906, 0.3098958]
+      scr:  [0.2860000, 0.3345000, 0.4320000, 0.2180000],
+      body: [0.2380000, 0.2850000, 0.5300000, 0.3400000]
     }
   };
   var TALL_Q = '(orientation: portrait) and (max-width: 900px)';
@@ -1399,8 +1404,10 @@
     var barH = tall ? 38 : 52;
     var stageW = mr.width, stageH = Math.max(120, mr.height - barH);
     var ox = mr.left - sr.left, oy = mr.top - sr.top;
-    /* the set itself has to fit the stage; the screen lands wherever the photo puts it */
-    var k = Math.min(stageW * 0.99 / (P.w * P.body[2]), stageH * 0.99 / (P.h * P.body[3]));
+    /* the set itself has to fit the stage, with a little wall left around it so the
+       top of the bevel never runs into the edge of the screen (v1.20) */
+    var pad = tall ? 0.97 : 0.96;
+    var k = Math.min(stageW * pad / (P.w * P.body[2]), stageH * pad / (P.h * P.body[3]));
     var iw = P.w * k, ih = P.h * k;
     var x0 = ox + stageW / 2 - (P.body[0] + P.body[2] / 2) * iw;
     var y0 = oy + stageH / 2 - (P.body[1] + P.body[3] / 2) * ih;
