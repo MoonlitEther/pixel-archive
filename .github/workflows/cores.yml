@@ -1,0 +1,67 @@
+name: Build emulator cores
+
+# Compiles EmulatorJS-format WASM cores for the 06 PLAY channel.
+# Manual only: Actions > "Build emulator cores" > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      core:
+        description: "core to build (bluemsx | fbneo | mame2003_plus | all)"
+        required: true
+        default: bluemsx
+      variant:
+        description: "variants (all = normal+legacy+thread+thread-legacy, web = normal+legacy only)"
+        required: true
+        default: web
+      src_url:
+        description: "optional source archive URL (DsNo tarball). empty = upstream repo from EmulatorJS/build"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full build-essential jq zip unzip python3 curl git rsync
+
+      - name: Install Emscripten 3.1.74
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git
+          cd emsdk
+          ./emsdk install 3.1.74
+          ./emsdk activate 3.1.74
+
+      - name: Prepare EmulatorJS builder
+        run: |
+          git clone --depth 1 https://github.com/EmulatorJS/build ejsbuild
+          mkdir -p ejsbuild/compile ejsbuild/output
+
+      - name: Build core
+        env:
+          CORE: ${{ inputs.core }}
+          VARIANT: ${{ inputs.variant }}
+          SRC_URL: ${{ inputs.src_url }}
+        run: |
+          source emsdk/emsdk_env.sh
+          bash .github/cores/build-core.sh "$CORE" "$VARIANT" "$SRC_URL"
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          cp -v ejsbuild/output/*.data out/ 2>/dev/null || true
+          cp -v ejsbuild/EmulatorJS/data/cores/*.data out/ 2>/dev/null || true
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cores-${{ inputs.core }}
+          path: out/*.data
+          if-no-files-found: warn
+          retention-days: 14
