@@ -10,11 +10,15 @@ on:
         required: true
         default: bluemsx
       variant:
-        description: "variants (all = normal+legacy+thread+thread-legacy, web = normal+legacy only)"
+        description: "variants (all = 4 variants, web = normal+legacy only)"
         required: true
         default: web
+      share_url:
+        description: "optional public Naver MYBOX share URL to fetch the core source from"
+        required: false
+        default: ""
       src_url:
-        description: "optional source archive URL (DsNo tarball). empty = upstream repo from EmulatorJS/build"
+        description: "optional direct source archive URL (empty = upstream repo from EmulatorJS/build)"
         required: false
         default: ""
 
@@ -42,6 +46,18 @@ jobs:
           git clone --depth 1 https://github.com/EmulatorJS/build ejsbuild
           mkdir -p ejsbuild/compile ejsbuild/output
 
+      - name: Fetch source from MYBOX share
+        if: inputs.share_url != ''
+        run: |
+          npm init -y >/dev/null 2>&1
+          npm i --silent playwright@1.49.0
+          npx playwright install chromium
+          node .github/cores/fetch-share.mjs "${{ inputs.share_url }}" "$PWD/share"
+          ls -lR share | head -40
+          SRC=$(find "$PWD/share" -name '*.tar.gz' | head -1)
+          [ -n "$SRC" ] || SRC=$(find "$PWD/share" -name '*.7z.001' | head -1)
+          echo "SRC_PATH=$SRC" >> "$GITHUB_ENV"
+
       - name: Build core
         env:
           CORE: ${{ inputs.core }}
@@ -49,7 +65,9 @@ jobs:
           SRC_URL: ${{ inputs.src_url }}
         run: |
           source emsdk/emsdk_env.sh
-          bash .github/cores/build-core.sh "$CORE" "$VARIANT" "$SRC_URL"
+          SRC="$SRC_URL"
+          if [ -z "$SRC" ] && [ -n "${SRC_PATH:-}" ]; then SRC="file://$SRC_PATH"; fi
+          bash .github/cores/build-core.sh "$CORE" "$VARIANT" "$SRC"
 
       - name: Collect artifacts
         run: |

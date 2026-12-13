@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds EmulatorJS-format WASM core data files for PIXEL ARCHIVE 06 PLAY.
-#   build-core.sh <core> <variant> [source-archive-url]
+#   build-core.sh <core> <variant> [source-archive-url-or-path]
 # variant: all (normal+legacy+thread+thread-legacy) | web (normal+legacy only)
 # Run from the repository root with emsdk already sourced.
 set -euo pipefail
 
 CORE="${1:?core}"
 VARIANT="${2:-web}"
-SRC_URL="${3:-}"
+SRC="${3:-}"
 
 ROOT="$PWD"
 BLD="$ROOT/ejsbuild"
@@ -32,7 +32,6 @@ fix_build_json() {
   done
 }
 
-# ---------------------------------------------------------------- upstream path
 build_upstream() {
   local name="$1"
   log "Building $name from EmulatorJS/build"
@@ -42,19 +41,16 @@ build_upstream() {
                  "$OUT/$name-thread-wasm.data" "$OUT/$name-thread-legacy-wasm.data"
 }
 
-# ------------------------------------------------------------- custom source path
-# core source gets unpacked into ejsbuild/compile/<name>
 prepare_retroarch() {
   ( cd "$BLD/compile"
     [ -d RetroArch ] || git clone --depth 1 https://github.com/EmulatorJS/RetroArch.git RetroArch
-    cd RetroArch && [ -d EmulatorJS ] || git clone --depth 1 https://github.com/EmulatorJS/EmulatorJS.git EmulatorJS )
+    cd RetroArch && { [ -d EmulatorJS ] || git clone --depth 1 https://github.com/EmulatorJS/EmulatorJS.git EmulatorJS; } )
 }
 
-core_entry() {   # print the cores.json entry for a core
+core_entry() {
   python3 - "$BLD/cores.json" "$1" <<'PY'
 import json,sys
-data=json.load(open(sys.argv[1]))
-for x in data:
+for x in json.load(open(sys.argv[1])):
     if x["name"]==sys.argv[2]:
         print(json.dumps(x, ensure_ascii=False)); break
 else:
@@ -62,11 +58,13 @@ else:
 PY
 }
 
+get_entry() { python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d[sys.argv[2]][sys.argv[3]] if sys.argv[2] in d else "")' "$1" "$2" "$3" 2>/dev/null || true; }
+
 build_custom() {
-  local name="$1" src="$2" makefile makefile_path
-  local entry; entry="$(core_entry "$name")"
-  makefile="$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d["makeoptions"]["makescript"])' "$entry")"
-  makefile_path="$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d["makeoptions"]["buildpath"])' "$entry")"
+  local name="$1" src="$2" entry makefile makefile_path
+  entry="$(core_entry "$name")"
+  makefile="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["makeoptions"]["makescript"])' "$entry")"
+  makefile_path="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["makeoptions"]["buildpath"])' "$entry")"
 
   prepare_retroarch
 
@@ -74,57 +72,60 @@ build_custom() {
     log "Fetching source for $name"
     mkdir -p "$BLD/compile/src-$name"
     local archive="$BLD/compile/src-$name/src.archive"
-    curl -L --retry 3 --retry-delay 5 -o "$archive" "$src"
     case "$src" in
-      *".tar.gz"*|*".tgz"*) tar -xzf "$archive" -C "$BLD/compile/src-$name" ;;
-      *) ( cd "$BLD/compile/src-$name" && 7z x -y "$archive" >/dev/null ) ;;
+      http*) curl -L --retry 3 --retry-delay 5 -o "$archive" "$src" ;;
+      *) cp "$src" "$archive" ;;
     esac
-    # a single top level directory becomes the core source dir
+    case "$archive" in
+      *.tar.gz|*.tgz) tar -xzf "$archive" -C "$BLD/compile/src-$name" ;;
+      *.tar.xz)       tar -xJf "$archive" -C "$BLD/compile/src-$name" ;;
+      *)              ( cd "$BLD/compile/src-$name" && 7z x -y "$archive" >/dev/null ) ;;
+    esac
     local inner
     inner="$(find "$BLD/compile/src-$name" -mindepth 1 -maxdepth 1 -type d | head -1)"
     if [ -n "$inner" ]; then mv "$inner" "$BLD/compile/$name"
     else mv "$BLD/compile/src-$name" "$BLD/compile/$name"; fi
     rm -rf "$BLD/compile/src-$name"
+    ls "$BLD/compile/$name" | head -20
     endlog
   fi
 
   cd "$BLD/compile/$name/$makefile_path"
-  log "Compiling $name ($makefile)"
+  log "Compiling $name ($makefile) — webgl2"
   emmake make -f "$makefile" clean || true
   emmake make -j"$(nproc)" -f "$makefile" platform=emscripten
-  endlog
-
   mkdir -p "$BLD/compile/RetroArch/emulatorjs/core-temp/normal"
   mv ./*.bc "$BLD/compile/RetroArch/emulatorjs/core-temp/normal/"
+  cd "$BLD/compile/RetroArch/emulatorjs"
+  mv core-temp/normal/*.bc ./
+  emmake ./build-emulatorjs.sh --clean
+  rm -f ./*.bc
+  endlog
 
   if [ "$VARIANT" = "all" ] || [ "$VARIANT" = "web" ]; then
-    cd "$BLD/compile/RetroArch/emulatorjs"
-    log "Linking $name (webgl2)"
-    mv core-temp/normal/*.bc ./
-    emmake ./build-emulatorjs.sh --clean
-    rm -f ./*.bc
-    endlog
-
-    log "Compiling $name (legacy)"
+    log "Compiling $name ($makefile) — legacy (optional)"
     cd "$BLD/compile/$name/$makefile_path"
-    emmake make -f "$makefile" clean || true
-    emmake make -j"$(nproc)" -f "$makefile" platform=emscripten EMULATORJS_LEGACY=1
-    mkdir -p "$BLD/compile/RetroArch/emulatorjs/core-temp/legacy"
-    mv ./*.bc "$BLD/compile/RetroArch/emulatorjs/core-temp/legacy/"
-    cd "$BLD/compile/RetroArch/emulatorjs"
-    mv core-temp/legacy/*.bc ./
-    emmake ./build-emulatorjs.sh --clean --legacy
-    rm -f ./*.bc
+    if emmake make -j"$(nproc)" -f "$makefile" platform=emscripten EMULATORJS_LEGACY=1 ; then
+      mkdir -p "$BLD/compile/RetroArch/emulatorjs/core-temp/legacy"
+      mv ./*.bc "$BLD/compile/RetroArch/emulatorjs/core-temp/legacy/"
+      cd "$BLD/compile/RetroArch/emulatorjs"
+      mv core-temp/legacy/*.bc ./
+      emmake ./build-emulatorjs.sh --clean --legacy || echo "legacy link failed (ignored)"
+      rm -f ./*.bc
+    else
+      echo "legacy compile not supported by this core (ignored)"
+      emmake make -f "$makefile" clean || true
+    fi
     endlog
   fi
 
   cd "$BLD"
   local license
-  license="$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("license") or "")' "$entry")"
+  license="$(python3 -c 'import json,sys;print(json.loads(sys.argv[1]).get("license") or "")' "$entry")"
   if [ -n "$license" ] && [ -f "$BLD/compile/$name/$license" ]; then
     cp "$BLD/compile/$name/$license" "$BLD/license.txt"
   else
-    printf 'GPL — see %s\n' "$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d["repo"])' "$entry")" > "$BLD/license.txt"
+    printf 'GPL — see %s\n' "$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["repo"])' "$entry")" > "$BLD/license.txt"
   fi
   printf '%s\n' "$entry" > "$BLD/core.json"
 
@@ -137,13 +138,19 @@ build_custom() {
   fix_build_json "$OUT/$name-wasm.data" "$OUT/$name-legacy-wasm.data"
 }
 
+run_one() {
+  local name="$1" src="$2"
+  if [ -n "$src" ]; then build_custom "$name" "$src"; else build_upstream "$name"; fi
+}
+
 case "$CORE" in
+  all)
+    run_one bluemsx ""
+    run_one fbneo ""
+    run_one mame2003_plus ""
+    ;;
   bluemsx|pcsx_rearmed|fbneo|mame2003_plus)
-    if [ -n "$SRC_URL" ]; then
-      build_custom "$CORE" "$SRC_URL"
-    else
-      build_upstream "$CORE"
-    fi
+    run_one "$CORE" "$SRC"
     ;;
   *)
     echo "unknown core: $CORE" >&2; exit 1 ;;
