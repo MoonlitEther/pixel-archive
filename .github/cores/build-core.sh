@@ -14,7 +14,7 @@ BLD="$ROOT/ejsbuild"
 OUT="$BLD/output"
 mkdir -p "$OUT"
 
-MIN_EJS="4.2.3"
+MIN_EJS="4.2.2"
 
 log() { echo "::group::$*"; }
 endlog() { echo "::endgroup::"; }
@@ -72,10 +72,21 @@ build_custom() {
     log "Fetching source for $name"
     mkdir -p "$BLD/compile/src-$name"
     local archive="$BLD/compile/src-$name/src.archive"
-    case "$src" in
-      http*) curl -L --retry 3 --retry-delay 5 -o "$archive" "$src" ;;
-      *) cp "$src" "$archive" ;;
-    esac
+    if [[ "$src" == *"|"* ]]; then
+      # multi part 7z: keep the numbered suffixes, 7z finds the following parts
+      local i=0 part
+      while IFS= read -r part; do
+        i=$((i+1))
+        printf -v suffix '%03d' "$i"
+        curl -L --retry 3 --retry-delay 5 -o "$BLD/compile/src-$name/src.archive.$suffix" "$part"
+      done < <(printf '%s' "$src" | tr '|' '\n')
+      archive="$BLD/compile/src-$name/src.archive.001"
+    else
+      case "$src" in
+        http*) curl -L --retry 3 --retry-delay 5 -o "$archive" "$src" ;;
+        *) cp "${src#file://}" "$archive" ;;
+      esac
+    fi
     case "$archive" in
       *.tar.gz|*.tgz) tar -xzf "$archive" -C "$BLD/compile/src-$name" ;;
       *.tar.xz)       tar -xJf "$archive" -C "$BLD/compile/src-$name" ;;
