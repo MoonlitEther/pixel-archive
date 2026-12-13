@@ -433,9 +433,9 @@
         },
         {
           "type": "image",
-          "src": "https://cdn.mobygames.com/promos/1678306-pokemon-x-screenshot.jpg",
-          "alt": "님피아가 기술을 쓰는 장면",
-          "caption": "새 타입 '페어리'의 대표 포켓몬 님피아가 기술을 쓰는 장면. 주황색 에너지가 부채꼴로 퍼져 나가고, 화면 위쪽에 상대의 HP 바가 떠 있다",
+          "src": "https://www.pokemon.com/static-assets/content-assets/cms/img/video-games/pokemonxy/screenshots/pokemonxy_ss31.jpg",
+          "alt": "님피아가 드래곤 포켓몬 액스라이즈 앞에서 기술을 쓰는 장면",
+          "caption": "새 타입 '페어리'의 님피아가 드래곤 타입 액스라이즈 앞에서 기술을 쓰는 장면. 화면 오른쪽 위에 'Haxorus Lv.50'과 HP 바가 떠 있고, 아래쪽에 'It's super effective!'라는 문구가 찍혀 있다",
           "size": ""
         },
         {
@@ -469,7 +469,7 @@
           "type": "image",
           "src": "https://cdn.mobygames.com/promos/1679250-pokemon-x-screenshot.jpg",
           "alt": "야생 포켓몬 다섯 마리와 싸우는 군집 배틀",
-          "caption": "군집 배틀. 델빌 다섯 마리가 한꺼번에 등장해 각자의 HP 바가 화면 위쪽에 늘어서 있고, 아래쪽에서 파트너 포켓몬이 기술을 쓰고 있다. 한 번의 기술로 여러 마리를 상대해야 한다",
+          "caption": "군집 배틀. 데덴네 다섯 마리가 한꺼번에 등장해 각자의 HP 바가 화면 위쪽에 늘어서 있고, 아래쪽에서 파트너 포켓몬이 기술을 쓰고 있다. 한 번의 기술로 여러 마리를 상대해야 한다",
           "size": ""
         },
         {
@@ -1055,7 +1055,7 @@
           "type": "image",
           "src": "https://cdn.mobygames.com/screenshots/1623546-alex-kidd-in-miracle-world-sega-master-system-title-screen.png",
           "alt": "알렉스 키드 타이틀 화면",
-          "caption": "타이틀 화면. 알렉스 키드가 오른손을 치켜들고 서 있고, 위쪽에 'ALEX KIDD'와 'in Miracle World'가 적혀 있다. 아래에는 세가 로고와 저작권 표기가 있다",
+          "caption": "타이틀 화면. 화면 가운데에 'ALEX KIDD in Miracle World' 로고가 크게 놓이고, 주위 네 칸에 물속·하늘·지도 등 게임 장면이 들어 있다. 아래쪽에 'PUSH START BUTTON'과 '© SEGA 1986'이 적혀 있다",
           "size": ""
         },
         {
