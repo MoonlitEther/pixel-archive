@@ -183,7 +183,7 @@ build_custom() {
   printf '%s\n' "$entry" > "$BLD/core.json"
 
   local data
-  for data in "$BLD/EmulatorJS/data/cores/$name"*-wasm.data; do
+  for data in "$BLD/compile/EmulatorJS/data/cores/$name"*-wasm.data; do
     [ -f "$data" ] || continue
     ( cd "$BLD" && 7z a -bso0 -bsp0 -t7z "$data" ./core.json ./license.txt >/dev/null )
     cp "$data" "$OUT/"
