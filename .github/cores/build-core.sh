@@ -41,6 +41,20 @@ build_upstream() {
     ( mkdir -p "$BLD/compile"; cd "$BLD/compile"
       [ -d "$name" ] || git clone --depth 1 https://github.com/EmulatorJS/blueMSX-libretro.git "$name"
       sed -i 's|^SOURCES_C += \$(LIBRETRO_COMM_DIR)/formats/xml/rxml.c|# patched out by pixel-archive build: rxml comes from the frontend|' "$name/Makefile.common"
+      # blueMSX uses rxml only for the optional software database; the core's newer
+      # rxml conflicts with the frontend's copy at link time, so stub that import out.
+      python3 - "$name/Src/Media/MediaDb.cpp" <<'PYPATCH'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8', errors='replace').read()
+start = s.find('static void mediaDbAddFromXmlFile')
+if start >= 0:
+    end = s.find('\n}\n', start)
+    if end > start:
+        s = s[:start] + 'static void mediaDbAddFromXmlFile(const char* fileName)\n{\n    (void)fileName; /* rxml import stubbed for the web build */\n}\n' + s[end + 3:]
+        open(p, 'w', encoding='utf-8').write(s)
+        print('mediaDbAddFromXmlFile stubbed')
+PYPATCH
       grep -n 'rxml' "$name/Makefile.common" || true )
   fi
   log "Building $name from EmulatorJS/build"
