@@ -21,7 +21,7 @@
   /* 06 PLAY 코어: 에뮬레이터 본체(EmulatorJS)는 CDN 그대로 쓰고, 사이트에 직접
      빌드해 올린 코어만 EJS_paths 로 파일 단위 교체한다. 값은 cores/ 아래 파일의
      접두어. 목록에 없는 코어는 CDN 코어를 그대로 내려받는다. */
-  var HOSTED = { bluemsx: 'cores/bluemsx', mame2003_plus: 'cores/mame2003_plus' };
+  var HOSTED = { bluemsx: 'cores/bluemsx', mame2003_plus: 'cores/mame2003_plus', fbneo: 'cores/fbneo' };
   var LS_SYS = 'pa9.system';
   var DB_NAME = 'pixel-archive-play';
   var DB_STORE = 'roms';
