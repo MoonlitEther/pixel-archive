@@ -839,8 +839,13 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 
 /* v1.20 — the glass in the photograph has rounded corners. The tube, its
    scanlines and reflection follow that outline (12% / 15% matches the corner of
-   the glass on both photos), and the live picture is rounded a little more than
-   it used to be, so no corner of it ever spills over the plastic bezel. */
+   the glass on both photos).
+   v1.26 — the live picture wears the *same* corner as the tube. Up to v1.25 it
+   was cut at 5% / 7%, a gentler curve than the glass, so on a bright screen the
+   four corners of the picture sat outside the tube's curve and showed through
+   over the dark bezel. The layout script now sets that corner in pixels taken
+   from the glass rectangle; these rules are the fallback for the moment before
+   the script runs. */
 .crt-display.pa9-fs .pa9-tube,
 .crt-display.pa9-faux .pa9-tube,
 .crt-display.pa9-fs .pa9-scan,
@@ -854,6 +859,16 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 .crt-display.pa9-faux .pa9-box {
   clip-path: inset(0 round 5% / 7%);
   -webkit-clip-path: inset(0 round 5% / 7%);
+}
+/* v1.26 — the emulator picture itself is cut with the glass's own corner, while
+   the box keeps its gentler one: the badges that ride in the corners of the box
+   (FPS, ⌨) must not be shaved off by the curvature, and the picture is what
+   showed through over the bezel when it was cut more gently than the tube. */
+.crt-display.pa9-fs .pa9-stage,
+.crt-display.pa9-faux .pa9-stage {
+  clip-path: inset(0 round 12% / 15%);
+  -webkit-clip-path: inset(0 round 12% / 15%);
+  overflow: hidden;
 }
 
 /* the live picture: positioned on the tube's screen by the layout script */

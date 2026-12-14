@@ -1402,6 +1402,9 @@
       s.style.backgroundRepeat = '';
       s.style.backgroundColor = '';
       box.style.left = box.style.top = box.style.width = box.style.height = '';
+      box.style.clipPath = box.style.webkitClipPath = '';
+      var st = id('pa9-stage');
+      if (st) { st.style.clipPath = st.style.webkitClipPath = ''; }
       for (q = 0; q < plate.length; q++) {
         if (plate[q]) plate[q].style.left = plate[q].style.top = plate[q].style.width = plate[q].style.height = '';
       }
@@ -1456,6 +1459,18 @@
     box.style.top = (gy + (gh - bh) / 2).toFixed(1) + 'px';
     box.style.width = Math.round(bw) + 'px';
     box.style.height = Math.round(bh) + 'px';
+    /* v1.26: cut the emulator picture with the glass's own corner. The radii come
+       from the glass rectangle in pixels (12% of its width, 15% of its height),
+       not from the smaller 4:3 box, and the box's offset inside the glass is
+       inset out of them, so the picture's edge runs parallel to the curvature
+       rather than cutting a corner the bezel shows through. The stage is clipped
+       instead of the whole box so the corner badges (FPS, controls) stay whole. */
+    var dxl = Math.max(0, (gw - bw) / 2), dyt = Math.max(0, (gh - bh) / 2);
+    var rxc = Math.max(2, gw * 0.12 - dxl), ryc = Math.max(2, gh * 0.15 - dyt);
+    var cut = 'inset(' + dyt.toFixed(1) + 'px ' + dxl.toFixed(1) + 'px round ' +
+              rxc.toFixed(1) + 'px ' + ryc.toFixed(1) + 'px)';
+    var stage = id('pa9-stage');
+    if (stage) { stage.style.webkitClipPath = cut; stage.style.clipPath = cut; }
     sizeUp();
   }
 

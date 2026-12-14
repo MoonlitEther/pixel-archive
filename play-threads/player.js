@@ -228,6 +228,19 @@
     box.style.top = (gy + (gh - bh) / 2).toFixed(1) + 'px';
     box.style.width = Math.round(bw) + 'px';
     box.style.height = Math.round(bh) + 'px';
+    /* v1.26: cut the emulator picture with the glass's own corner. The radii come
+       from the glass rectangle in pixels (12% of its width, 15% of its height),
+       not from the smaller 4:3 box, and the box's own offset inside the glass is
+       inset out of them — so the picture's edge runs parallel to the curvature
+       instead of cutting a corner the bezel then shows through. The stage is
+       clipped rather than the whole box, so the FPS badge and the ⌨ chip that
+       ride in the box's corners keep their shape. */
+    var dxl = Math.max(0, (gw - bw) / 2), dyt = Math.max(0, (gh - bh) / 2);
+    var rxc = Math.max(2, gw * 0.12 - dxl), ryc = Math.max(2, gh * 0.15 - dyt);
+    var cut = 'inset(' + dyt.toFixed(1) + 'px ' + dxl.toFixed(1) + 'px round ' +
+              rxc.toFixed(1) + 'px ' + ryc.toFixed(1) + 'px)';
+    var stage = id('pt-stage');
+    if (stage) { stage.style.webkitClipPath = cut; stage.style.clipPath = cut; }
   }
 
   function layoutSoon() { requestAnimationFrame(function () { layout(); }); }
@@ -445,6 +458,22 @@
     /* the list's names are final here (normalizeDos has already unwrapped one
        wrapper and renamed), so the planner must not unwrap a second time */
     var plan = planDos(list, hint, true);
+    /* v1.26: a .cue names its track file by name — when that name was aliased
+       (캠퍼스.BIN → F02.BIN) the cue still points at the old one and dosbox_pure
+       mounts an empty drive. Write the name that is actually in the archive. */
+    if (plan.cd && plan.cd.ext === 'cue') {
+      var track = cueTrack(plan.keep, plan.cd);
+      var cueFile = null;
+      for (i = 0; i < list.length; i++) if (list[i].name === plan.cd.out) { cueFile = list[i]; break; }
+      if (track && cueFile) {
+        var fixed = cuePatch(latin1Str(cueFile.data), track.base);
+        if (fixed.changed) {
+          cueFile.data = latin1Bytes(fixed.text);
+          changed = true;
+          notes.push('cue 트랙 이름 수정 → ' + track.base);
+        }
+      }
+    }
     var want = mode === 'bat' ? 'dosbox.bat' : 'dosbox.conf';
     var idx = -1;
     for (i = 0; i < list.length; i++) {
@@ -819,19 +848,101 @@
     }
     if (!startE) startE = pickBest(keep.filter(function (e) { return DOS_EXEC[e.ext]; }));
 
-    /* the CD image, from the launcher if it names one, else the likeliest one */
+    /* v1.26: dosbox_pure cannot exec a name that is not plain 8.3 — measured, a
+       9-character .COM answers "Illegal command", and a name with a space is cut
+       at the space. The CD image may keep its long name (imgmount resolves it),
+       but the start file gets a short name of its own. */
+    if (startE) {
+      var stem = String(startE.base || '').replace(/\.[a-z0-9]{1,5}$/i, '');
+      if (!DOS_83.test(stem)) {
+        var taken = Object.create(null);
+        keep.forEach(function (e) {
+          if ((e.dir || '') === (startE.dir || '')) taken[String(e.base || '').toLowerCase()] = 1;
+        });
+        var ex = (startE.ext || 'exe').toUpperCase().slice(0, 3);
+        var head = (stem.replace(/[^A-Za-z0-9_$#@!%&'()\-{}\[\]~`+]/g, '').slice(0, 6) || 'GAME').toUpperCase();
+        var nm = null;
+        for (var n8 = 1; n8 < 100 && !nm; n8++) {
+          var cand = head + '~' + n8 + '.' + ex;
+          if (!taken[cand.toLowerCase()]) nm = cand;
+        }
+        if (!nm) nm = 'GAME~1.' + ex;
+        var full = (startE.dir ? startE.dir + '/' : '') + nm;
+        notes.push('시작 파일 이름 줄임 ' + startE.base + ' → ' + nm);
+        startE.base = nm;
+        startE.out = full;
+        startE.name = full;
+      }
+    }
+
+    /* the CD image, from the launcher if it names one, else the likeliest one.
+       v1.26: a .cue whose track file is not in the archive cannot be mounted at
+       all, so it is only taken when nothing else is on offer. */
     var cdE = null;
     if (wantCd) {
       var cHit = find(wantCd, '');
-      if (cHit && DOS_CD_EXT[cHit.e.ext] != null) cdE = cHit.e;
+      if (cHit && DOS_CD_EXT[cHit.e.ext] != null &&
+          !(cHit.e.ext === 'cue' && !cueTrack(keep, cHit.e))) cdE = cHit.e;
     }
     if (!cdE) {
       var cds = keep.filter(function (e) { return DOS_CD_EXT[e.ext] != null; });
-      cds.sort(function (x, y) { return (DOS_CD_EXT[x.ext] - DOS_CD_EXT[y.ext]) || (x.depth - y.depth); });
+      cds.forEach(function (e) { if (e.ext === 'cue' && !cueTrack(keep, e)) e.noTrack = true; });
+      cds.sort(function (x, y) {
+        return ((x.noTrack ? 9 : 0) - (y.noTrack ? 9 : 0)) ||
+               (DOS_CD_EXT[x.ext] - DOS_CD_EXT[y.ext]) || (x.depth - y.depth);
+      });
       cdE = cds[0] || null;
+      if (cdE && cdE.noTrack) notes.push('cue의 트랙 파일 없음 · ' + cdE.base);
     }
 
     return { keep: keep, start: startE, args: startArgs, cd: cdE, notes: notes, hint: !!hintText };
+  }
+
+  /* ---------- the CD image a .cue names in its own text (v1.26) --------------
+     A .cue does not carry the disc: it points at the track file by name
+     (`FILE "캠퍼스.BIN" BINARY`). When the archive's Korean names are aliased
+     (캠퍼스.BIN → F02.BIN) the cue still says the old name, and dosbox_pure
+     mounts a drive that has nothing on it — measured: it prints "Could not load
+     image file" and "Drive D is mounted", and `dir d:\` answers `Illegal Path.`
+     The game then asks for its CD forever, which is exactly what 《캠퍼스 러브
+     스토리》 did. So: find the track file that is really in the archive, write its
+     name into the cue, and if there is no track file at all let another image
+     (.iso / .bin / .img / .mdf) take the mount instead. */
+  var CUE_TRACK = { bin: 1, img: 1, iso: 1, mdf: 1 };
+
+  function cueTrack(keep, cue) {
+    if (!cue) return null;
+    var dir = cue.dir || '';
+    function pick(list) {
+      if (!list.length) return null;
+      var cb = String(cue.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
+      var best = list[0];
+      list.forEach(function (e) {
+        var eb = String(e.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
+        var ob = String((e.short || e.out || '').split('/').pop()).replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
+        if (eb === cb || ob === cb) best = e;
+      });
+      return best;
+    }
+    var same = pick(keep.filter(function (e) {
+      return e !== cue && CUE_TRACK[e.ext] && (e.dir || '') === dir;
+    }));
+    if (same) return same;
+    return pick(keep.filter(function (e) { return e !== cue && CUE_TRACK[e.ext]; }));
+  }
+
+  /* put the real track file's name into the cue's FILE line, keeping every other
+     byte (these cues are often cp949, so the text is handled as bytes) */
+  function cuePatch(text, target) {
+    var hit = false;
+    var out = String(text).replace(/(FILE\s+)("[^"\r\n]*"|\S+)/i, function (m, head, ref) {
+      var q = ref.charAt(0) === '"';
+      var cur = q ? ref.slice(1, -1) : ref;
+      if (cur.toLowerCase() === String(target).toLowerCase()) return m;
+      hit = true;
+      return head + (q ? '"' + target + '"' : target);
+    });
+    return { text: out, changed: hit };
   }
 
   /* the archive's own DOSBOX.CONF — mount the archive as C:, mount the CD as D:
@@ -845,14 +956,29 @@
     if (!bat) { L.push('mount c /'); L.push('c:'); }
     L.push('cd \\');
     if (!bat) L.push('cls');
-    if (plan.cd) L.push('imgmount d "' + plan.cd.out + '" -t cdrom');
+    if (plan.cd) {
+      /* v1.26 — measured against the real dosbox_pure core:
+           · `-t iso` and `-t cdrom` are the same code path (the core rewrites
+             cdrom → iso), so the type never was the problem;
+           · a DOSBOX.CONF session mounts nothing by itself — if this line fails
+             there is no D: at all, the game just says "insert the CD";
+           · a mount that fails still answers "Drive D is mounted", so the only
+             honest test is whether the drive can be read.
+         So drop a drive left over from an earlier run, mount ours, and leave the
+         result in PA_CD.LOG where the player reads it back after boot. */
+      L.push('imgmount -u d > nul');
+      L.push('imgmount d "' + plan.cd.out + '" -t iso > c:\\PA_CD.LOG');
+      L.push('if exist d:\\*.* echo PA-CD-OK >> c:\\PA_CD.LOG');
+      L.push('if not exist d:\\*.* echo PA-CD-FAIL >> c:\\PA_CD.LOG');
+    }
     if (plan.start) {
       if (plan.start.dir) {
         plan.start.dir.split('/').forEach(function (d) {
           L.push('cd ' + (DOS_83.test(d) ? d : '"' + d + '"'));
         });
       }
-      L.push(plan.start.base + (plan.args ? ' ' + plan.args : ''));
+      L.push((/\s/.test(plan.start.base) ? '"' + plan.start.base + '"' : plan.start.base) +
+             (plan.args ? ' ' + plan.args : ''));
     } else if (plan.cd) {
       L.push('d:');
       L.push('dir /p');
@@ -879,11 +1005,28 @@
         if (!plan.keep.length) return { blob: null, reason: '압축 안에 쓸 수 있는 파일이 없습니다' };
 
         return localOffsets(blob, plan.keep).then(function () {
+          /* v1.26: a .cue names its track file in its own text, so the aliased name
+             has to be written into it. The cue is small, so it is inflated, fixed
+             and put back as a stored entry in place of the original. */
+          var track = (plan.cd && plan.cd.ext === 'cue') ? cueTrack(plan.keep, plan.cd) : null;
+          if (!track) return null;
+          return readEntryText(blob, plan.cd, 65536).then(function (cp) {
+            if (!cp) return null;
+            var fixed = cuePatch(latin1Str(cp), track.base);
+            if (!fixed.changed) return null;
+            plan.notes.push('cue 트랙 이름 수정 → ' + track.base);
+            return latin1Bytes(fixed.text);
+          }).catch(function () { return null; });
+        }).then(function (cueText) {
           var conf = mode !== 'bat';
           var text = dosConf(plan, mode);
           var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
           plan.keep.forEach(function (e) {
             if (e.dataOff == null) return;   /* local header unreadable: leave it out */
+            if (cueText && e === plan.cd) {
+              items.push({ name: e.out, data: cueText });
+              return;
+            }
             items.push({
               name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
               data: blob.slice(e.dataOff, e.dataOff + e.csize)
@@ -1084,6 +1227,28 @@
     setTimeout(function () { watchCanvas(n + 1); }, 250);
   }
 
+  /* v1.26 — the conf leaves the CD mount's own output in PA_CD.LOG. Read it back
+     once the picture is up and say plainly when the CD did not come up, instead
+     of leaving the game to ask for a disc the player cannot see. */
+  function cdCheck() {
+    var M = null;
+    try { M = window.EJS_emulator && window.EJS_emulator.Module; } catch (e) { M = null; }
+    if (!M || !M.FS) return;
+    var txt = '';
+    try { txt = new TextDecoder('latin1').decode(M.FS.readFile('/PA_CD.LOG')); } catch (e) { return; }
+    txt = String(txt || '');
+    if (!txt) return;
+    if (/PA-CD-FAIL/.test(txt)) {
+      var m = /Could not load image file[^\r\n]*/i.exec(txt) || /Image file not found[^\r\n]*/i.exec(txt) ||
+              /Invalid file format[^\r\n]*/i.exec(txt) || /MSCDEX[^\r\n]*/i.exec(txt);
+      try { console.warn('[PA] CD 마운트 실패', txt.replace(/\r\n/g, ' | ')); } catch (e) {}
+      osd('CD 이미지를 D:로 걸지 못했습니다' + (m ? ' · ' + m[0] : '') +
+          ' · 게임이 CD를 찾고 있다면 CD 이미지가 들어 있는 zip으로 다시 시도해 주세요', true);
+    } else if (/PA-CD-OK/.test(txt)) {
+      try { console.info('[PA] CD 마운트 OK', txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
+    }
+  }
+
   function onStarted() {
     if (st.started) return;
     st.started = true;
@@ -1097,6 +1262,8 @@
       setTimeout(function () {
         osd('도스 롬에서 시작 파일을 찾지 못했습니다 · 화면의 프롬프트에 dir 을 쳐 보세요', true);
       }, 2600);
+    } else if (st.rom && st.rom.sys === 'dos') {
+      setTimeout(cdCheck, 2400);
     }
     id('pt-idle').hidden = true;
     id('pt-stage').hidden = false;
