@@ -1523,10 +1523,17 @@
     if (!rom.blob) return Promise.resolve(rom);
     /* v1.29 — past 64MB nothing of this file is read into the page: a loose
        .exe/.com is packed from a Blob slice, and a loose .iso/.bin is handed
-       straight to the core. */
+       straight to the core.
+       v1.32 — this branch must not catch a .zip/.dosz. It did: `return rom`
+       stood under the size test alone, so every dos archive past 64MB skipped
+       the whole planner and the core got the raw pack — no DOSBOX.CONF, no CD
+       mount, dosbox_pure's own shell (Z:\>) instead of the game. 《캠퍼스 러브
+       스토리》(640MB) and 《창세기전 2》(~700MB) both came back to that prompt
+       from v1.29 on, while v1.27c planned them. An archive always goes on to
+       lightPatch() below; only a loose file is handed over as it is. */
     if (rom.blob.size > LARGE_ZIP) {
       if (/\.(exe|com|bat)$/i.test(rom.name || '')) return bigSingleDos(rom, mode);
-      return Promise.resolve(rom);
+      if (!/\.(zip|dosz)$/i.test(rom.name || '')) return Promise.resolve(rom);
     }
     /* anything past 64MB — by compressed size OR by what it holds — is patched
        from the central directory instead of being inflated: a 640MB pack would
