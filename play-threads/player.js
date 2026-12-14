@@ -1,4 +1,4 @@
-/* PIXEL ARCHIVE v1.23 — play-threads: DOS · PSP player.
+/* PIXEL ARCHIVE v1.25 — play-threads: DOS · PSP player.
    Runs as its own top-level page so coi-serviceworker can hand it COOP/COEP and
    SharedArrayBuffer becomes available: dosbox_pure and ppsspp are thread-only
    cores and cannot start inside the normal home page (GitHub Pages sends no
@@ -28,6 +28,15 @@
       the path that works. The .bat route stays as a one-time automatic fallback
       when the core reports a start error, and such an error now stops the boot
       spinner instead of spinning forever.
+   4) v1.25 — the big DOS archive planner. A 640MB pack keeps its play file and
+      CD image inside folders, and until v1.24 only root-level names were read,
+      so the archive got a DOSBOX.CONF with no command and the core fell back to
+      its own prompt. The planner now strips wrapper folders, finds the start
+      file and the CD image at any depth, resolves the launcher's own
+      autoexec.conf through the DOS alias table, cds into the game's folder
+      first, mounts a CD image as D: when there is one, and leaves a visible
+      `dir` (with the reason on screen) when there is nothing to run. The zip is
+      still copied as raw slices — nothing is inflated on the device.
 */
 (function () {
   'use strict';
@@ -404,23 +413,12 @@
 
     /* names DOS can read: non-ascii names get an ascii alias, and text files
        that point at them are rewritten when the bytes allow it */
-    var alias = [], seq = 0;
+    var alias = [], table = aliasTable();
     list.forEach(function (f) {
       if (asciiOnly(f.name)) return;
-      var parts = f.name.split('/'), out = [];
-      parts.forEach(function (p, idx) {
-        if (asciiOnly(p)) { out.push(p); return; }
-        seq += 1;
-        if (idx === parts.length - 1) {
-          var m = /\.([A-Za-z0-9]{1,5})$/.exec(p);
-          out.push('F' + (seq < 10 ? '0' + seq : seq) + '.' + (m ? m[1].toUpperCase() : 'BIN'));
-        } else {
-          out.push('D' + (seq < 10 ? '0' + seq : seq));
-        }
-      });
-      var nn = out.join('/');
-      alias.push([f.name, nn]);
-      f.name = nn;
+      var a = table(f.name);
+      alias.push([f.name, a.name]);
+      f.name = a.name;
       changed = true;
     });
     if (alias.length) notes.push('한글 파일명 ' + alias.length + '개 정리');
@@ -441,95 +439,30 @@
       }
     }
 
-    /* which file starts the game */
-    var rootBats = [], rootExes = [], rootComs = [];
-    list.forEach(function (f) {
-      if (f.name.indexOf('/') >= 0) return;
-      var x = ext(f.name);
-      if (x === 'bat' || x === 'cmd') rootBats.push(f.name);
-      else if (x === 'exe') rootExes.push(f.name);
-      else if (x === 'com') rootComs.push(f.name);
-    });
-
-    function resolve(cmd) {
-      var c = String(cmd || '').replace(/^["']|["']$/g, '').trim();
-      if (!c) return '';
-      var q = c.split(/\s+/)[0].replace(/\\/g, '/');
-      var b = q.split('/').pop().toLowerCase();
-      /* a launcher may start an extensionless command (e.g. `PLAY_HAN`, a .bat
-         without the extension) — match that name first */
-      for (var z = 0; z < list.length; z++) {
-        if (list[z].name.toLowerCase().split('/').pop() === b) return list[z].name.replace(/\//g, '\\');
-      }
-      var cands = /\./.test(b) ? [b] : [b + '.bat', b + '.exe', b + '.com'];
-      for (var a = 0; a < cands.length; a++) {
-        for (var j = 0; j < list.length; j++) {
-          if (list[j].name.toLowerCase().split('/').pop() === cands[a]) return list[j].name.replace(/\//g, '\\');
-        }
-      }
-      return '';
-    }
-
-    var start = '';
-    var lines = hint.split(/\r?\n/).map(function (s) { return s.trim(); })
-      .filter(function (s) { return s && s.charAt(0) !== '@' && !/^rem\b/i.test(s); });
-    if (lines.length) start = resolve(lines[0]);
-
-    if (!start) {
-      var pref = /^(play|start|game|run|go|launch|exec|boot)/i;
-      var skip = /^(setup|install|config|sound|set|uninst|readme|dos4gw)/i;
-      var bats = rootBats.slice().sort(function (a, b) {
-        var pa = pref.test(a) ? 0 : 1, pb = pref.test(b) ? 0 : 1;
-        if (pa !== pb) return pa - pb;
-        var sa = skip.test(a) ? 1 : 0, sb = skip.test(b) ? 1 : 0;
-        if (sa !== sb) return sa - sb;
-        return a.length - b.length;
-      });
-      if (bats.length) start = bats[0];
-      else if (rootExes.length === 1) start = rootExes[0];
-      else if (rootExes.length) {
-        var good = rootExes.filter(function (n) { return !skip.test(n); });
-        start = good[0] || rootExes[0];
-      } else if (rootComs.length === 1) start = rootComs[0];
-    }
-
-    /* DOSBOX.CONF — the content file of the archive, and the first entry.
-       With a .bat here the core mounts the archive through its own game-drive
-       path; that path aborts the wasm core on protected-mode games (DOS/4GW),
-       which is why a .conf that mounts the archive as a plain drive and runs
-       the game from [autoexec] is used instead. v1.23 keeps the .bat only as
-       the one-shot fallback (mode 'bat') for a core that refuses the conf. */
+    /* which file starts the game — the same depth-aware planner the big
+       archives use (v1.25). Up to v1.24 only root-level names were read here
+       too, so a game that lives in `GAME/` or `게임/` never started. */
+    var plan = planDos(list, hint);
     var want = mode === 'bat' ? 'dosbox.bat' : 'dosbox.conf';
     var idx = -1;
     for (i = 0; i < list.length; i++) {
       if (list[i].name.indexOf('/') < 0 && list[i].name.toLowerCase() === want) { idx = i; break; }
     }
     var files = list;
-
-    if (start) {
-      var body, conf = want === 'dosbox.conf';
-      body = conf
-        ? '[autoexec]\r\n@echo off\r\nmount c /\r\nc:\r\ncd \\\r\ncls\r\n' + start + '\r\n'
-        : '@echo off\r\ncd \\\r\n' + start + '\r\n';
-      var bytes = new TextEncoder().encode(body);
-      if (idx >= 0) {
-        var same = latin1Str(list[idx].data) === body;
-        if (idx > 0) { files = [list.splice(idx, 1)[0]].concat(list); }
-        if (!same) { files[0].data = bytes; changed = true; }
-        if (idx > 0) changed = true;
-      } else {
-        files = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: bytes }].concat(list);
-        changed = true;
-      }
-      notes.push('시작 파일 ' + start);
+    var body = dosConf(plan, mode);
+    var bytes = new TextEncoder().encode(body);
+    if (idx >= 0) {
+      var same = latin1Str(list[idx].data) === body;
+      if (idx > 0) { files = [list.splice(idx, 1)[0]].concat(list); }
+      if (!same) { files[0].data = bytes; changed = true; }
+      if (idx > 0) changed = true;
     } else {
-      for (i = 0; i < list.length; i++) if (list[i].name.toLowerCase() === want) { idx = i; break; }
-      if (idx > 0) {
-        var mv = list.splice(idx, 1)[0];
-        files = [mv].concat(list);
-        changed = true;
-      }
+      files = [{ name: mode === 'bat' ? 'DOSBOX.BAT' : 'DOSBOX.CONF', data: bytes }].concat(list);
+      changed = true;
     }
+    if (plan.start) notes.push('시작 파일 ' + (plan.start.dir ? plan.start.dir + '/' : '') + plan.start.base);
+    else if (plan.cd) notes.push('CD 이미지 ' + plan.cd.out);
+    else notes.push('시작 파일 없음 · dir만');
 
     if (!files.length) return { files: [], changed: false, note: '' };
     return { files: files, changed: changed, note: notes.join(' · ') };
@@ -548,9 +481,12 @@
   function sliceBuf(blob, a, b) { return blob.slice(a, Math.min(b, blob.size)).arrayBuffer(); }
 
   function readCd(blob, off, len) {
+    if (!(off >= 0) || off >= blob.size) return Promise.reject(new Error('중앙 디렉터리 위치가 잘못되었습니다'));
+    if (!(len > 0)) return Promise.reject(new Error('중앙 디렉터리 길이가 0입니다'));
+    if (len > 64 * 1024 * 1024) return Promise.reject(new Error('중앙 디렉터리가 너무 큽니다'));
     return sliceBuf(blob, off, off + len).then(function (buf) {
       var dv = new DataView(buf), p = 0, out = [];
-      while (p + 46 <= buf.byteLength && dv.getUint32(p, true) === 0x02014b50 && out.length < 20000) {
+      while (p + 46 <= buf.byteLength && dv.getUint32(p, true) === 0x02014b50 && out.length < 50000) {
         var flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
         var crc = dv.getUint32(p + 16, true);
         var csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
@@ -575,6 +511,9 @@
         p += 46 + nl + el + cl;
       }
       if (!out.length) throw new Error('빈 ZIP');
+      /* a file long enough to hit the cap is not a DOS pack: say so, so the planner
+         does not take the cut for the whole archive (v1.25) */
+      if (out.length >= 50000) out.truncated = true;
       return out;
     });
   }
@@ -584,33 +523,65 @@
     var tailLen = Math.min(blob.size, 68000);
     return sliceBuf(blob, blob.size - tailLen, blob.size).then(function (buf) {
       var u8 = new Uint8Array(buf), dv = new DataView(buf), eocd = -1, i;
-      for (i = u8.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      /* an EOCD whose comment ends exactly at the end of the file wins; a random
+         signature inside a long comment must not be taken for it */
+      for (i = u8.length - 22; i >= 0; i--) {
+        if (dv.getUint32(i, true) !== 0x06054b50) continue;
+        if (i + 22 + dv.getUint16(i + 20, true) === u8.length) { eocd = i; break; }
+        if (eocd < 0) eocd = i;
+      }
       if (eocd < 0) throw new Error('ZIP 형식이 아닙니다');
       var count = dv.getUint16(eocd + 10, true);
       var cdOff = dv.getUint32(eocd + 16, true), cdSize = dv.getUint32(eocd + 12, true);
-      if (cdOff !== 0xffffffff && count !== 0xffff) return readCd(blob, cdOff, cdSize);
+      /* a self-extractor (or an installer wrapper) in front of the zip leaves the
+         central directory that far into the file, so keep that shift handy */
+      var shift = (blob.size - tailLen + eocd) - (cdOff + cdSize);
+      function open(off, size) {
+        return readCd(blob, off, size).catch(function (e) {
+          if (shift > 0 && shift < 8 * 1024 * 1024) return readCd(blob, off + shift, size);
+          throw e;
+        });
+      }
+      if (cdOff !== 0xffffffff && cdSize !== 0xffffffff) return open(cdOff, cdSize);
       /* zip64: the locator sits just before the classic EOCD */
       var loc = eocd - 20;
-      if (loc < 0 || dv.getUint32(loc, true) !== 0x07064b50) throw new Error('ZIP64 위치를 찾지 못했습니다');
+      if (loc < 0 || dv.getUint32(loc, true) !== 0x07064b50) {
+        if (cdOff !== 0xffffffff && cdSize) return open(cdOff, cdSize);
+        throw new Error('ZIP64 위치를 찾지 못했습니다');
+      }
       var z64 = Number(dv.getBigUint64(loc + 8, true));
       return sliceBuf(blob, z64, z64 + 56).then(function (b2) {
         var d2 = new DataView(b2);
         if (d2.getUint32(0, true) !== 0x06064b50) throw new Error('ZIP64 헤더 오류');
-        return readCd(blob, Number(d2.getBigUint64(48, true)), Number(d2.getBigUint64(40, true)));
+        var zSize = Number(d2.getBigUint64(40, true)), zOff = Number(d2.getBigUint64(48, true));
+        if (!zSize) throw new Error('ZIP64 중앙 디렉터리가 비었습니다');
+        return open(zOff, zSize);
       });
     });
   }
 
-  /* where each entry's compressed bytes start (local header name/extra lengths) */
+  /* where each entry's compressed bytes start (local header name/extra lengths)
+     v1.25: eight lanes instead of one promise per entry (a 640MB pack can hold
+     thousands, and thousands of parallel 30-byte reads is what stalls a phone),
+     and a header that will not read marks that entry instead of failing the lot. */
   function localOffsets(blob, entries) {
-    return Promise.all(entries.map(function (e) {
+    var i = 0;
+    function one(e) {
+      e.dataOff = null;
       return sliceBuf(blob, e.lho, e.lho + 30).then(function (b) {
         var dv = new DataView(b);
-        if (dv.getUint32(0, true) !== 0x04034b50) throw new Error('잘못된 ZIP 헤더');
+        if (dv.getUint32(0, true) !== 0x04034b50) return;
         e.dataOff = e.lho + 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
-        return e;
-      });
-    }));
+      }).catch(function () {});
+    }
+    function lane() {
+      if (i >= entries.length) return Promise.resolve();
+      var e = entries[i++];
+      return one(e).then(lane);
+    }
+    var lanes = [];
+    for (var k = 0; k < Math.min(8, entries.length); k++) lanes.push(lane());
+    return Promise.all(lanes).then(function () { return entries; });
   }
 
   function readEntryText(blob, e, max) {
@@ -661,104 +632,232 @@
     return new Blob(parts.concat(central, [new Uint8Array(eocd.buffer)]), { type: 'application/zip' });
   }
 
+  /* one alias table for a whole archive. Up to v1.24 each file got its own
+     numbers, so a Korean folder '게임' came out as D01 for one file, D02 for the
+     next … and a game's data ended up in three folders it could not find
+     (《어쩐지 좋은일이 생길 것 같은 저녁》 in a `게임/` folder died with "play file
+     no directory"). The same original folder now always gets the same name. */
+  function aliasTable(seed) {
+    var dirs = Object.create(null), files = Object.create(null), seq = seed || 0;
+    return function (name) {
+      var parts = String(name).split('/'), out = [], changed = false;
+      for (var i = 0; i < parts.length; i++) {
+        var p = parts[i], last = i === parts.length - 1, key = parts.slice(0, i + 1).join('/');
+        if (!p || asciiOnly(p)) { out.push(p); continue; }
+        var m = (last ? files : dirs)[key];
+        if (!m) {
+          seq += 1;
+          var num = seq < 10 ? '0' + seq : String(seq);
+          m = last ? ('F' + num + '.' + ((ext(p) || 'bin').toUpperCase())) : ('D' + num);
+          (last ? files : dirs)[key] = m;
+        }
+        changed = true;
+        out.push(m);
+      }
+      return { name: out.join('/'), changed: changed };
+    };
+  }
+  /* kept for callers that only need one name */
   function asciiAlias(name, seq) {
     if (asciiOnly(name)) return { name: name, changed: false };
-    var parts = name.split('/'), out = [];
-    parts.forEach(function (p, idx) {
-      if (asciiOnly(p) && p) { out.push(p); return; }
-      seq.n += 1;
-      var n = seq.n < 10 ? '0' + seq.n : String(seq.n);
-      if (idx === parts.length - 1) {
-        var m = /\.([A-Za-z0-9]{1,5})$/.exec(p);
-        out.push('F' + n + '.' + (m ? m[1].toUpperCase() : 'BIN'));
-      } else out.push('D' + n);
-    });
-    return { name: out.join('/'), changed: true };
+    var table = aliasTable(seq && seq.n ? seq.n : 0);
+    var r = table(name);
+    if (seq) seq.n += 1;
+    return r;
   }
 
-  /* the same decisions normalizeDos makes, taken from the index alone */
+  /* ---------- plan a DOS archive from its index alone ----------
+     v1.25. A big Korean pack keeps the game inside folders — 《캠퍼스 러브 스토리》
+     is a 640MB zip whose play file and CD image sit under wrapper folders. The
+     planner up to v1.24 only read the root (`if (e.out.indexOf('/') >= 0) return`),
+     so such an archive got a DOSBOX.CONF with `mount c /` + `cd \` and no command
+     at all, and DOSBox Pure answered with its own prompt instead of the game.
+     Everything here is depth-aware:
+       · wrapper folders are taken off (up to four levels),
+       · the start file and the CD image are looked for at any depth,
+       · a launcher's own autoexec.conf is resolved through the DOS alias table,
+         so a Korean name inside it still finds its file,
+       · the conf cds into the game's own folder before it runs the game,
+       · and it never comes out empty: with no start file at all it still leaves
+         a visible `dir` and the reason travels back to the screen. */
+
+  var DOS_EXEC = { bat: 1, cmd: 1, exe: 1, com: 1 };
+  var DOS_CD_EXT = { cue: 0, iso: 1, img: 2, mdf: 3 };
+  var DOS_PREF = /^(play|start|game|run|go|launch|exec|boot|autoexec)/i;
+  var DOS_SKIP = /^(setup|install|config|sound|uninst|readme|dos4gw|lh|ctmouse|mouse|keyb|choose)/i;
+  var DOS_DIRNOISE = /(^|\/)(cd|cdrom|music|sound|sfx|movie|video|drivers?|utils?|temp|tmp|save|saves|backup|readme|docs?)$/i;
+  var DOS_83 = /^[A-Za-z0-9_$#@!%&'()\-{}\[\]~`+]{1,8}$/;
+
   function planDos(names, hintText) {
     var keep = [], dropped = 0, notes = [];
+
     names.forEach(function (e) {
-      var n = e.name.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+      var n = String(e.name || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/');
       if (!n || n.slice(-1) === '/') { dropped++; return; }
       if (/(^|\/)\.\.?(\/|$)/.test(n)) { dropped++; return; }
       if (/^(__MACOSX\/|\._)/i.test(n) || /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(n)) { dropped++; return; }
       if (/\.(url|lnk|ico)$/i.test(n)) { dropped++; return; }
       if (/^dosbox\//i.test(n)) { dropped++; return; }
-      if (/\/(dosbox|autoexec)\.conf$/i.test(n) || /^dosbox\.conf$/i.test(n)) { dropped++; return; }
+      if (/(^|\/)(dosbox|autoexec)\.conf$/i.test(n)) { dropped++; return; }
       e.short = n;
       keep.push(e);
     });
     if (dropped) notes.push('런처·군더더기 ' + dropped + '개 제외');
 
-    /* one wrapper folder around the whole game */
-    var tops = {};
-    keep.forEach(function (e) { tops[e.short.split('/')[0]] = 1; });
-    var keys = Object.keys(tops);
-    if (keys.length === 1 && keep.length) {
+    /* wrapper folders: while every file sits under one folder, take it off.
+       (《캠퍼스 러브 스토리》 style packs nest up to `게임\캠퍼스\…`) */
+    var wraps = 0;
+    while (keep.length && wraps < 4 && !names.truncated) {
+      var tops = {};
+      keep.forEach(function (e) { tops[e.short.split('/')[0]] = 1; });
+      var keys = Object.keys(tops);
+      if (keys.length !== 1) break;
       var pre = keys[0] + '/';
-      if (keep.every(function (e) { return e.short.indexOf(pre) === 0; })) {
-        keep.forEach(function (e) { e.short = e.short.slice(pre.length); });
-        notes.push('폴더 한 겹 풀기');
-      }
+      if (!keep.every(function (e) { return e.short.indexOf(pre) === 0; })) break;
+      keep.forEach(function (e) { e.short = e.short.slice(pre.length); });
+      wraps++;
     }
+    if (wraps) notes.push('폴더 ' + wraps + '겹 풀기');
+    if (names.truncated) notes.push('파일이 너무 많아 앞부분만 읽음');
 
-    /* names DOS can read */
-    var seq = { n: 0 }, aliased = 0;
+    /* names DOS can read, and the folder each file ends up in */
+    var table = aliasTable(), aliased = 0;
     keep.forEach(function (e) {
-      var a = asciiAlias(e.short, seq);
+      var a = table(e.short);
       if (a.changed) aliased++;
       e.out = a.name;
+      var bits = e.out.split('/');
+      e.base = bits.pop();
+      e.dir = bits.join('/');
+      e.depth = bits.length;
+      e.ext = ext(e.base);
     });
     if (aliased) notes.push('한글 파일명 ' + aliased + '개 정리');
 
-    var rootBats = [], rootExes = [], rootComs = [], cds = [];
-    keep.forEach(function (e) {
-      if (e.out.indexOf('/') >= 0) return;
-      var x = ext(e.out);
-      if (x === 'bat' || x === 'cmd') rootBats.push(e.out);
-      else if (x === 'exe') rootExes.push(e.out);
-      else if (x === 'com') rootComs.push(e.out);
-    });
-    keep.forEach(function (e) {
-      if (e.out.indexOf('/') >= 0) return;
-      if (/\.(cue|iso|img)$/i.test(e.out)) cds.push(e.out);
+    /* what the launcher's own autoexec.conf asks for: the folder it cds into,
+       the CD image it mounts and the command it runs */
+    var want = '', wantCd = '', wantDir = '';
+    var lines = String(hintText || '').split(/\r?\n/).map(function (s) { return s.trim(); })
+      .filter(function (s) { return s && s.charAt(0) !== '@' && !/^rem\b/i.test(s); });
+    lines.forEach(function (ln) {
+      var m;
+      if ((m = /^cd\s+(.+)$/i.exec(ln))) { wantDir = m[1].replace(/^["']|["']$/g, '').trim(); return; }
+      if (/^(imgmount|mount)\b/i.test(ln)) {
+        if (!/(cdrom|\-t\s*iso)/i.test(ln)) return;
+        var q = /"([^"]+)"/.exec(ln);
+        if (q) wantCd = q[1];
+        return;
+      }
+      if (/^(mount|imgmount|cls|set|setver|keyb|lh|loadfix|mixer|echo|path|prompt|break|ver|if|goto|call)\b/i.test(ln)) return;
+      if (!want) want = ln;
     });
 
-    var start = '';
-    var lines = String(hintText || '').split(/\r?\n/).map(function (s) { return s.trim(); })
-      .filter(function (s) { return s && s.charAt(0) !== '@' && !/^rem\b/i.test(s) && !/^(mount|imgmount|cd|cls|set)\b/i.test(s); });
-    if (lines.length) {
-      var b0 = lines[0].split(/\s+/)[0].replace(/\\/g, '/').split('/').pop().toLowerCase();
-      keep.forEach(function (e) {
-        if (!start && e.out.toLowerCase() === b0) start = e.out;
+    function baseNoExt(v) { return String(v).toLowerCase().replace(/\.[a-z0-9]{1,5}$/, ''); }
+
+    /* a name from the launcher → the entry it means. The name may be the original
+       (Korean) one, its DOS alias, or the same name without an extension. */
+    function find(tok, onlyDir) {
+      var t = String(tok || '').replace(/^["']|["']$/g, '').trim();
+      if (!t) return null;
+      var words = t.replace(/\\/g, '/').split(/\s+/);
+      var seg = words[0].split('/');
+      var b = seg[seg.length - 1].toLowerCase();
+      if (!b) return null;
+      var sub = (seg.length > 1 ? seg.slice(0, -1).join('/') : (onlyDir || '')).toLowerCase().replace(/^\.?\/*/, '').replace(/\/+$/, '');
+      var hits = keep.filter(function (e) {
+        var ob = e.short.split('/').pop().toLowerCase(), ab = e.base.toLowerCase();
+        if (b !== ob && b !== ab && !(b.indexOf('.') < 0 && (b === baseNoExt(ob) || b === baseNoExt(ab)))) return false;
+        if (!sub) return true;
+        var sh = e.short.toLowerCase(), ou = e.out.toLowerCase();
+        return sh.indexOf(sub) === 0 || ou.indexOf(sub) === 0 ||
+               (e.dir && (e.dir.toLowerCase() === sub || e.dir.toLowerCase().slice(-sub.length) === sub));
       });
-      if (!start) {
-        var cands = /\./.test(b0) ? [b0] : [b0 + '.bat', b0 + '.exe', b0 + '.com'];
-        keep.forEach(function (e) {
-          if (!start && cands.indexOf(e.out.toLowerCase()) >= 0) start = e.out;
+      if (!hits.length && sub) {
+        hits = keep.filter(function (e) {
+          var ob = e.short.split('/').pop().toLowerCase(), ab = e.base.toLowerCase();
+          return b === ob || b === ab || (b.indexOf('.') < 0 && (b === baseNoExt(ob) || b === baseNoExt(ab)));
         });
       }
+      if (!hits.length) return null;
+      hits.sort(function (x, y) { return x.depth - y.depth; });
+      return { e: hits[0], args: words.slice(1).join(' ') };
     }
-    if (!start) {
-      var pref = /^(play|start|game|run|go|launch|exec|boot)/i;
-      var skip = /^(setup|install|config|sound|set|uninst|readme|dos4gw)/i;
-      var bats = rootBats.slice().sort(function (a, b) {
-        var pa = pref.test(a) ? 0 : 1, pb = pref.test(b) ? 0 : 1;
-        if (pa !== pb) return pa - pb;
-        var sa = skip.test(a) ? 1 : 0, sb = skip.test(b) ? 1 : 0;
-        if (sa !== sb) return sa - sb;
-        return a.length - b.length;
+
+    /* the most plausible thing to run: a launcher first, root before sub-folders */
+    function pickBest(list) {
+      var best = null, bestScore = 1e9;
+      list.forEach(function (e) {
+        var s = e.depth * 10;
+        if (e.ext === 'bat' || e.ext === 'cmd') s -= 26;
+        else if (e.ext === 'exe') s -= 12;
+        else if (e.ext === 'com') s -= 8;
+        if (DOS_PREF.test(e.base)) s -= 9;
+        if (DOS_SKIP.test(e.base)) s += 45;
+        if (e.dir && DOS_DIRNOISE.test(e.dir)) s += 8;
+        if (s < bestScore) { bestScore = s; best = e; }
       });
-      if (bats.length) start = bats[0];
-      else if (rootExes.length === 1) start = rootExes[0];
-      else if (rootExes.length) {
-        var good = rootExes.filter(function (n) { return !skip.test(n); });
-        start = good[0] || rootExes[0];
-      } else if (rootComs.length === 1) start = rootComs[0];
+      return best;
     }
-    return { keep: keep, start: start, cds: cds, notes: notes };
+
+    var startE = null, startArgs = '';
+    if (want) {
+      var hit = find(want, '');
+      if (hit && DOS_EXEC[hit.e.ext]) { startE = hit.e; startArgs = hit.args; }
+    }
+    /* a launcher that only says `cd GAME`: take the best executable in there */
+    if (!startE && wantDir) {
+      var dHit = find(wantDir, '');
+      var folder = dHit ? dHit.e.dir : wantDir.replace(/\\/g, '/').replace(/^\.?\/*/, '').replace(/\/+$/, '');
+      var inDir = keep.filter(function (e) {
+        if (!DOS_EXEC[e.ext] || !e.dir) return false;
+        var d = e.dir.toLowerCase(), f = String(folder).toLowerCase();
+        return d === f || d.indexOf(f + '/') === 0 || d.slice(-f.length - 1) === '/' + f;
+      });
+      startE = pickBest(inDir);
+    }
+    if (!startE) startE = pickBest(keep.filter(function (e) { return DOS_EXEC[e.ext]; }));
+
+    /* the CD image, from the launcher if it names one, else the likeliest one */
+    var cdE = null;
+    if (wantCd) {
+      var cHit = find(wantCd, '');
+      if (cHit && DOS_CD_EXT[cHit.e.ext] != null) cdE = cHit.e;
+    }
+    if (!cdE) {
+      var cds = keep.filter(function (e) { return DOS_CD_EXT[e.ext] != null; });
+      cds.sort(function (x, y) { return (DOS_CD_EXT[x.ext] - DOS_CD_EXT[y.ext]) || (x.depth - y.depth); });
+      cdE = cds[0] || null;
+    }
+
+    return { keep: keep, start: startE, args: startArgs, cd: cdE, notes: notes, hint: !!hintText };
+  }
+
+  /* the archive's own DOSBOX.CONF — mount the archive as C:, mount the CD as D:
+     when it has one, step into the game's folder and start it. Never empty: with
+     nothing to run it still lists the drive so the screen says what happened. */
+  function dosConf(plan, mode) {
+    var bat = mode === 'bat';
+    var L = [];
+    if (!bat) L.push('[autoexec]');
+    L.push('@echo off');
+    if (!bat) { L.push('mount c /'); L.push('c:'); }
+    L.push('cd \\');
+    if (!bat) L.push('cls');
+    if (plan.cd) L.push('imgmount d "' + plan.cd.out + '" -t cdrom');
+    if (plan.start) {
+      if (plan.start.dir) {
+        plan.start.dir.split('/').forEach(function (d) {
+          L.push('cd ' + (DOS_83.test(d) ? d : '"' + d + '"'));
+        });
+      }
+      L.push(plan.start.base + (plan.args ? ' ' + plan.args : ''));
+    } else if (plan.cd) {
+      L.push('d:');
+      L.push('dir /p');
+    } else {
+      L.push('dir /p');
+    }
+    return L.join('\r\n') + '\r\n';
   }
 
   function lightPatch(rom, mode) {
@@ -768,42 +867,42 @@
       /* the launcher's own autoexec.conf usually names the file to run */
       var hintE = null;
       entries.forEach(function (e) {
-        if (/^(dosbox|autoexec)\.conf$/i.test(e.name) && !hintE) hintE = e;
+        if (!hintE && /(^|\/)(dosbox|autoexec)\.conf$/i.test(String(e.name || ''))) hintE = e;
       });
-      return localOffsets(blob, entries).then(function () {
-        return readEntryText(blob, hintE, 65536);
-      }).then(function (hintBytes) {
+      var hintP = hintE
+        ? localOffsets(blob, [hintE]).then(function () { return readEntryText(blob, hintE, 65536); })
+        : Promise.resolve(null);
+      return hintP.then(function (hintBytes) {
         var plan = planDos(entries, hintBytes ? latin1Str(hintBytes) : '');
-        if (!plan.keep.length) return { blob: null };
+        if (!plan.keep.length) return { blob: null, reason: '압축 안에 쓸 수 있는 파일이 없습니다' };
 
-        var conf = mode !== 'bat';
-        var body = ['[autoexec]', '@echo off', 'mount c /', 'c:', 'cd \\', 'cls'];
-        if (plan.cds.length && !plan.start) {
-          /* nothing to run from the hard drive: the CD is the game */
-          body.push('imgmount d "' + plan.cds[0] + '" -t cdrom');
-          body.push('d:');
-        } else if (plan.start) {
-          body.push(plan.start);
-        }
-        var text = body.join('\r\n') + '\r\n';
-        var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
-        plan.keep.forEach(function (e) {
-          items.push({
-            name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
-            data: blob.slice(e.dataOff, e.dataOff + e.csize)
+        return localOffsets(blob, plan.keep).then(function () {
+          var conf = mode !== 'bat';
+          var text = dosConf(plan, mode);
+          var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
+          plan.keep.forEach(function (e) {
+            if (e.dataOff == null) return;   /* local header unreadable: leave it out */
+            items.push({
+              name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
+              data: blob.slice(e.dataOff, e.dataOff + e.csize)
+            });
           });
+          var out = buildZipRaw(items);
+          var note = plan.notes.slice();
+          if (plan.start) note.push('시작 파일 ' + (plan.start.dir ? plan.start.dir + '/' : '') + plan.start.base);
+          if (plan.cd) note.push('CD 이미지 ' + plan.cd.out);
+          var bare = !plan.start && !plan.cd;
+          if (!plan.start) note.push(bare ? '시작 파일 없음 · dir만' : 'CD만 찾음 · d: 에서 dir');
+          /* the conf is short and is the only way to see what the core was told */
+          try { console.info('[PA] DOS plan', text.replace(/\r\n/g, ' | '), note.join(' · ')); } catch (e) {}
+          bootStep('큰 도스 롬 정리 · ' + note.join(' · '));
+          return { blob: out, note: note.join(' · '), bare: bare };
         });
-        var out = buildZipRaw(items);
-        var note = plan.notes.slice();
-        if (plan.start) note.push('시작 파일 ' + plan.start);
-        else if (plan.cds.length) note.push('CD 이미지 ' + plan.cds[0]);
-        bootStep('큰 도스 롬 정리 · ' + note.join(' · '));
-        return { blob: out, note: note.join(' · ') };
       });
     }).then(function (res) {
       if (!res || !res.blob) return rom;
       var f = new File([res.blob], rom.name, { type: 'application/zip' });
-      return { sys: rom.sys, name: rom.name, blob: f, size: f.size, note: res.note };
+      return { sys: rom.sys, name: rom.name, blob: f, size: f.size, note: res.note, bare: res.bare };
     });
   }
 
@@ -816,13 +915,26 @@
        otherwise be dropped back to DOSBox Pure's own Z:\> shell, and a 70MB
        game compressed into a few KB would be inflated in full (v1.24) */
     if (/\.(zip|dosz)$/i.test(rom.name || '')) {
-      if (rom.blob.size > LARGE_ZIP) return lightPatch(rom, mode);
+      if (rom.blob.size > LARGE_ZIP) {
+        /* never silently hand a 640MB archive back to the core as if it had been
+           planned: the screen says why the game may simply sit at a prompt */
+        return lightPatch(rom, mode).catch(function (e) {
+          var why = (e && e.message) || String(e || '알 수 없는 오류');
+          try { console.warn('[PA] 큰 도스 롬 정리 실패', e); } catch (x) {}
+          osd('큰 도스 롬 정리를 건너뛰었습니다 · ' + why, false);
+          bootStep('큰 도스 롬 정리를 건너뛰었습니다 · ' + why);
+          return rom;
+        });
+      }
       return readZipIndex(rom.blob).then(function (list) {
         var total = 0;
         list.forEach(function (e) { total += e.usize || 0; });
         if (total > LARGE_ZIP) return lightPatch(rom, mode);
         return smallDos(rom, mode);
-      }).catch(function () { return smallDos(rom, mode); });
+      }).catch(function (e) {
+        try { console.warn('[PA] 도스 롬 목록 읽기 실패 · 작은 파일 경로로', e); } catch (x) {}
+        return smallDos(rom, mode);
+      });
     }
     return smallDos(rom, mode);
   }
@@ -866,6 +978,7 @@
     var sy = sysOf(rom.sys);
     st.rom = rom; st.sys = sy.id;
     st.running = false; st.started = false; st.paused = false;
+    stopFps();
     /* the rom as the user gave it stays here: a retry must start from it again,
        not from the archive this page already rewrote */
     st.src = (alt && st.src) ? st.src : { sys: rom.sys, name: rom.name, blob: rom.blob, size: rom.size };
@@ -976,7 +1089,13 @@
     st.emu = window.EJS_emulator || null;
     try { if (st.emu) st.emu.toggleVirtualGamepad(false); } catch (e) {}
     setTimeout(bootHide, 220);
+    startFps();
     osd('실행 중 · ' + (st.rom ? st.rom.name : 'ROM') + ' · [메뉴]에서 세이브와 설정', false);
+    if (st.rom && st.rom.bare) {
+      setTimeout(function () {
+        osd('도스 롬에서 시작 파일을 찾지 못했습니다 · 화면의 프롬프트에 dir 을 쳐 보세요', true);
+      }, 2600);
+    }
     id('pt-idle').hidden = true;
     id('pt-stage').hidden = false;
     st.kbmap = kbMapFor();
@@ -1008,6 +1127,7 @@
     st.launchSeq += 1;
     st.running = false; st.started = false;
     st.src = null; st.altTried = false;
+    stopFps();
     clearTimeout(st.bootTimer);
     bootHide(); closeQuick(true);
     try { if (st.emu && st.emu.destroy) st.emu.destroy(); } catch (e) {}
@@ -1446,15 +1566,60 @@
   }
 
   /* ---------------- quick menu ---------------- */
+  /* ---------------- live FPS badge ----------------
+     The same meter the home CRT uses (pa-fps-v125.js): it counts the frames the
+     core actually paints on #pt-game's canvas, not the screen refresh. A tap
+     hides it, 메뉴 › 프레임 수치 brings it back, the choice is remembered. */
+  var LS_FPS = 'pa.fps';
+  var fpsMeter = null;
+  function fpsWanted() { try { return localStorage.getItem(LS_FPS) !== '0'; } catch (e) { return true; } }
+  function renderFps() {
+    var b = id('pt-fps');
+    if (!b) return;
+    b.setAttribute('data-on', (fpsWanted() && st.started && !st.paused) ? '1' : '0');
+    var q = id('pt-q-fps');
+    if (q) q.textContent = fpsWanted() ? '📺 프레임 수치 숨기기' : '📺 프레임 수치 표시';
+  }
+  function showFps(v, mode, low) {
+    var b = id('pt-fps');
+    if (!b) return;
+    var n = b.querySelector('b');
+    if (n) n.textContent = Number(v) > 0 ? String(v) : '--';
+    b.setAttribute('data-mode', mode === 'raf' ? 'raf' : 'canvas');
+    b.setAttribute('data-low', low ? '1' : '0');
+    b.title = (mode === 'raf' ? '화면 주사율(rAF) 근사값' : '게임 캔버스 프레임 기준') +
+      ' · 누르면 숨김 (메뉴에서 다시 켜기)';
+  }
+  function toggleFps() {
+    var want = !fpsWanted();
+    try { localStorage.setItem(LS_FPS, want ? '1' : '0'); } catch (e) {}
+    renderFps();
+    osd(want ? '프레임 수치를 표시합니다' : '프레임 수치를 숨겼습니다 · 메뉴에서 다시 켤 수 있어요', false);
+  }
+  function startFps() {
+    stopFps();
+    try {
+      if (window.PA_FPS) fpsMeter = window.PA_FPS.meter(window, showFps);
+    } catch (e) { fpsMeter = null; }
+    renderFps();
+  }
+  function stopFps() {
+    if (fpsMeter) { try { fpsMeter.stop(); } catch (e) {} fpsMeter = null; }
+    var b = id('pt-fps');
+    if (b) b.setAttribute('data-on', '0');
+  }
+
   function openQuick() {
     if (!st.running) return;
     id('pt-quick').hidden = false;
+    renderFps();
     if (!st.paused) { st.paused = true; try { st.emu && st.emu.pause(); } catch (e) {} }
   }
   function closeQuick(silent) {
     id('pt-quick').hidden = true;
     document.body.classList.remove('pt-adv');
     if (!silent && st.paused) { st.paused = false; try { st.emu && st.emu.play(); } catch (e) {} }
+    renderFps();
   }
   function quickAction(q) {
     if (q === 'resume') { closeQuick(); return; }
@@ -1462,6 +1627,7 @@
     if (q === 'save') { saveState(); closeQuick(); return; }
     if (q === 'load') { loadState(); closeQuick(); return; }
     if (q === 'pad') { setPad(!st.padHidden); closeQuick(); return; }
+    if (q === 'fps') { toggleFps(); closeQuick(); return; }
     if (q === 'eject') { closeQuick(true); pick(); return; }
     if (q === 'adv') {
       closeQuick(true);
@@ -1505,6 +1671,7 @@
       try { localStorage.setItem('pt.system', st.sys); } catch (e) {}
     });
     id('pt-menu').addEventListener('click', function (e) { e.stopPropagation(); openQuick(); });
+    id('pt-fps').addEventListener('click', function (e) { e.stopPropagation(); toggleFps(); });
     id('pt-q-x').addEventListener('click', function (e) { e.stopPropagation(); closeQuick(); });
     id('pt-quick').addEventListener('click', function (e) {
       var b = e.target.closest('[data-q]');
@@ -1616,6 +1783,8 @@
     eject: eject,
     layout: layout,
     normalize: function (entries, mode) { return normalizeDos(entries, mode); },
+    plan: function (entries, hint) { return planDos(entries, hint || ''); },
+    conf: function (planObj, mode) { return dosConf(planObj, mode || 'conf'); },
     readZip: readZip,
     readZipIndex: readZipIndex,
     light: function (rom, mode) { return lightPatch(rom, mode || 'conf'); },

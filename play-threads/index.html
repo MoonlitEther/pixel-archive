@@ -11,8 +11,8 @@
   <link rel="stylesheet" href="../room-assets-v027.css">
   <link rel="stylesheet" href="../room-v029.css">
   <link rel="stylesheet" href="../room-portrait-v086.css">
-  <link rel="stylesheet" href="../crt-play-v124.css?v=124">
-  <link rel="stylesheet" href="player.css?v=124">
+  <link rel="stylesheet" href="../crt-play-v125.css?v=125">
+  <link rel="stylesheet" href="player.css?v=125">
   <script>window.coi = { quiet: true };</script>
   <script src="coi-serviceworker.js"></script>
 </head>
@@ -51,6 +51,8 @@
             <div class="pt-kbpanel" id="pt-kb-panel" hidden></div>
           </div>
 
+          <button type="button" class="pt-fps" id="pt-fps" data-on="0" title="초당 프레임 · 누르면 숨김 (메뉴에서 다시 켜기)" aria-label="초당 프레임"><b>--</b> <i>FPS</i></button>
+
           <div class="pt-osd" id="pt-osd" role="status" aria-live="polite"></div>
 
           <div class="pt-boot" id="pt-boot" hidden>
@@ -73,6 +75,7 @@
               <button type="button" class="pt-qi" data-q="save">💾 세이브 저장 <small>Save State</small></button>
               <button type="button" class="pt-qi" data-q="load">📂 세이브 불러오기 <small>Load State</small></button>
               <button type="button" class="pt-qi" data-q="pad">🎮 터치 패드 표시 / 숨기기</button>
+              <button type="button" class="pt-qi" data-q="fps" id="pt-q-fps">📺 프레임 수치 표시 / 숨기기</button>
               <button type="button" class="pt-qi" data-q="eject">⏏ 다른 롬 고르기</button>
               <button type="button" class="pt-qa" data-q="adv">고급 에뮬 설정 (원본 메뉴) 열기</button>
             </div>
@@ -99,6 +102,6 @@
 </main>
 
 <input type="file" id="pt-file" hidden multiple>
-<script src="../pa-pad-v124.js?v=124" defer></script><script src="player.js?v=124" defer></script>
+<script src="../pa-fps-v125.js?v=125" defer></script><script src="../pa-pad-v125.js?v=125" defer></script><script src="player.js?v=125" defer></script>
 </body>
 </html>
