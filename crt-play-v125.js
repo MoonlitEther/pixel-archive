@@ -987,11 +987,49 @@
          frame is drawn edge to edge and the transform only widens or lengthens
          it, so all four sides reach the glass and the five glass layers keep
          their one shared corner. */
+      /* v1.30 — the band the CORE draws inside its own frame (DOS only).
+         《노노무라 병원 사람들》 is a 640×480 mode whose picture is 640×400, so
+         dosbox_pure hands out a frame with 40 black rows at the top and 40 at the
+         bottom and v1.28's stretch could not reach them (the live page showed the
+         title starting 22px below the glass). Nothing the core reports says how
+         tall that band is, so the frame is looked at once: an EJS screenshot, the
+         black rows/columns along its edges, the smaller of the two sides, and
+         only between 2% and 15%. The canvas is then drawn 1/(1-2b) larger than the
+         glass and shifted by the band, which leaves the emulated screen — not the
+         frame — edge to edge. */
+      'window.PA_BAND=window.PA_BAND||{key:"",tries:0,x:0,y:0,busy:false,done:false,last:0};' +
+      'function band(fw,fh,gm){var B=window.PA_BAND,k=fw+"x"+fh;' +
+      'if(!fw||!fh||B.busy)return;' +
+      'if(B.key!==k){B.key=k;B.tries=0;B.x=0;B.y=0;B.done=false;}' +
+      'if(B.done||B.tries>=6)return;' +
+      'if(Date.now()-B.last<2500)return;B.last=Date.now();B.tries++;B.busy=true;' +
+      'if(!gm.screenshot||!window.createImageBitmap){B.busy=false;return;}' +
+      'function settle(){B.busy=false;}' +
+      'Promise.resolve().then(function(){return gm.screenshot()}).then(function(b){' +
+      'if(!b||!b.length)return null;return createImageBitmap(new Blob([new Uint8Array(b)],{type:"image/png"}))})' +
+      '.then(function(bm){if(!bm){settle();return}var cv=document.createElement("canvas");' +
+      'cv.width=bm.width;cv.height=bm.height;var cx=cv.getContext("2d",{willReadFrequently:true});' +
+      'cx.drawImage(bm,0,0);var d=cx.getImageData(0,0,bm.width,bm.height).data;' +
+      'function lit(x,y){var i=(y*bm.width+x)*4;return (d[i]+d[i+1]+d[i+2])>24}' +
+      'function rl(y){for(var x=0;x<bm.width;x+=2)if(lit(x,y))return true;return false}' +
+      'function cl(x){for(var y=0;y<bm.height;y+=2)if(lit(x,y))return true;return false}' +
+      'var t=0,bo=0,l=0,r=0;' +
+      'while(t<bm.height&&!rl(t))t++;while(bo<bm.height&&!rl(bm.height-1-bo))bo++;' +
+      'while(l<bm.width&&!cl(l))l++;while(r<bm.width&&!cl(bm.width-1-r))r++;' +
+      'function fr(a,b,full){var v=Math.min(a,b)/full;return (v>=0.02&&v<=0.15)?v:0}' +
+      'var empty=(t>=bm.height||bo>=bm.height),bx=fr(l,r,bm.width),by=fr(t,bo,bm.height);' +
+      'bm.close&&bm.close();if(B.key!==k){settle();return}if(empty){settle();return}' +
+      'B.x=bx;B.y=by;B.done=true;window.PA_FIT_KEY="";fit();settle()})' +
+      '.catch(function(){settle()});}' +
       'function fit(){var e=window.EJS_emulator,c=document.querySelector("#game canvas");if(!e||!c)return;' +
       'var W=document.documentElement.clientWidth||document.body.clientWidth,H=document.documentElement.clientHeight||document.body.clientHeight;' +
-      'if(!W||!H)return;var A=0;try{A=e.gameManager.getVideoDimensions("aspect")}catch(err){}' +
+      'if(!W||!H)return;var A=0,fw=0,fh=0,gm=e.gameManager;' +
+      'try{A=gm.getVideoDimensions("aspect");fw=gm.getVideoDimensions("width");fh=gm.getVideoDimensions("height")}catch(err){}' +
+      'if(fw&&fh&&/dos/i.test(String(window.EJS_core||"")))band(fw,fh,gm);' +
+      'var bx=window.PA_BAND.x,by=window.PA_BAND.y;' +
       'var ok=A&&isFinite(A)&&A>0.2&&A<5,cw=W,ch=H;if(ok){if(W/H>A)cw=H*A;else ch=W/A;}' +
-      'var kx=W/cw,ky=H/ch,key=[Math.round(W),Math.round(H),ok?A.toFixed(4):"x",cw.toFixed(2),ch.toFixed(2)].join("|");' +
+      'var sx=W/(cw*(1-2*bx)),sy=H/(ch*(1-2*by)),tx=-bx*cw*sx,ty=-by*ch*sy;' +
+      'var key=[Math.round(W),Math.round(H),ok?A.toFixed(4):"x",cw.toFixed(2),ch.toFixed(2),bx.toFixed(4),by.toFixed(4)].join("|");' +
       'if(key===window.PA_FIT_KEY)return;window.PA_FIT_KEY=key;var s=c.style;' +
       's.setProperty("position","absolute","important");s.setProperty("left","0","important");s.setProperty("top","0","important");' +
       's.setProperty("margin","0","important");' +
@@ -999,7 +1037,7 @@
       's.setProperty("max-width","none","important");s.setProperty("max-height","none","important");' +
       's.setProperty("object-fit","fill","important");s.setProperty("object-position","0 0","important");' +
       's.setProperty("transform-origin","0 0","important");' +
-      's.setProperty("transform","scale("+kx.toFixed(5)+","+ky.toFixed(5)+")","important");}' +
+      's.setProperty("transform",(bx||by)?"translate("+tx.toFixed(2)+"px,"+ty.toFixed(2)+"px) scale("+sx.toFixed(5)+","+sy.toFixed(5)+")":"scale("+sx.toFixed(5)+","+sy.toFixed(5)+")","important");}' +
       'window.addEventListener("resize",function(){setTimeout(fit,60)});' +
       'setInterval(function(){if(started)fit()},2000);' +
       'function watch(){var n=0;var t=setInterval(function(){' +
@@ -1421,9 +1459,15 @@
      out of exactly the pixels that are left, so a controller can never be drawn
      over the tube. Returns null whenever the old (portrait / desktop) layout has
      to run, which is every case but a phone held sideways with a game running. */
-  var LAP_Q = '(orientation: landscape) and (pointer: coarse)';
+  var LAP_Q = '(orientation: landscape) and (any-pointer: coarse), (orientation: landscape) and (max-height: 540px)';
   function lapOn() {
-    try { return window.matchMedia(LAP_Q).matches; } catch (e) { return false; }
+    var m = false;
+    try { m = window.matchMedia(LAP_Q).matches; } catch (e) { m = false; }
+    if (m) return true;
+    try {
+      return window.matchMedia('(orientation: landscape)').matches &&
+             navigator.maxTouchPoints > 0 && window.innerHeight <= 540;
+    } catch (e) { return false; }
   }
   /* 0 = not this layout, 1 = handheld with two grips, 2 = pad hidden (the tube
      takes the whole screen: hiding the pad must never make the picture smaller) */

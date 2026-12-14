@@ -72,10 +72,22 @@
   /* v1.29 — landscape, touch screen: the handheld geometry, the same numbers
      crt-play-v125.js uses on the home page. The glass is fitted to the centre
      column first and the two grips are made out of exactly the pixels that are
-     left, so no controller can ever be drawn over the tube. */
-  var LAP_Q = '(orientation: landscape) and (pointer: coarse)';
+     left, so no controller can ever be drawn over the tube.
+     v1.30 — the query matches crt-play-v125.css exactly (`any-pointer` and a
+     540px-tall viewport as alternatives to `pointer: coarse`): a few Android
+     browsers answer the pointer query with false on a touch phone and the pad
+     never came up. A touch screen that is not short and reports a fine pointer
+     is the one case CSS cannot express, so it stays out — a desktop window at
+     1280×900 matches neither clause and still gets no touch pad. */
+  var LAP_Q = '(orientation: landscape) and (any-pointer: coarse), (orientation: landscape) and (max-height: 540px)';
   function lapOn() {
-    try { return window.matchMedia(LAP_Q).matches; } catch (e) { return false; }
+    var m = false;
+    try { m = window.matchMedia(LAP_Q).matches; } catch (e) { m = false; }
+    if (m) return true;
+    try {
+      return window.matchMedia('(orientation: landscape)').matches &&
+             navigator.maxTouchPoints > 0 && window.innerHeight <= 540;
+    } catch (e) { return false; }
   }
   /* 0 = not this layout, 1 = handheld with two grips, 2 = pad hidden (the tube
      takes the whole screen: hiding the pad must never make the picture smaller) */
@@ -131,7 +143,7 @@
   var st = {
     sys: 'dos', rom: null, running: false, started: false, bootTimer: 0, osdTimer: 0,
     emu: null, db: null, paused: false, lib: [], padHidden: false, launchSeq: 0,
-    src: null, dosMode: 'conf', altTried: false, kbmap: null, touchMouse: true, pad: null
+    src: null, dosMode: 'conf', altTried: false, kbmap: null, touchMouse: true, pad: null, startedAt: 0
   };
 
   function id(x) { return document.getElementById(x); }
@@ -328,6 +340,79 @@
      that box onto the glass with a transform: the picture is drawn edge to edge
      and the transform only widens or lengthens it, so all four sides reach the
      glass and the five glass layers keep their one shared corner. */
+  /* -------- v1.30 — the band the CORE draws inside its own frame ----------
+     《노노무라 병원 사람들》 runs in a 640×480 mode whose picture is 640×400:
+     dosbox_pure hands out a 640×480 frame with 40 black rows at the top and 40 at
+     the bottom, and those rows belong to the frame, so v1.28's "fill the glass"
+     (which stretches the whole frame onto the glass) could not reach them —
+     measured on the live page, the title picture started 22px below the glass.
+     Nothing the core reports says how tall that band is, so the only honest way
+     is to look at the frame: once per frame size the player asks EJS for a
+     screenshot of it and measures the black rows/columns along the edges. Only
+     a band between 2% and 15% counts, and the SMALLER of the two sides is used,
+     so a game that paints its own black border (this title screen has one under
+     the art) is not cropped deeper than the core's letterbox. With the band, the
+     canvas is drawn a little larger than the glass and shifted by the band, which
+     leaves the emulated screen — not the frame — edge to edge in the glass. */
+  var bandCache = { key: '', tries: 0, x: 0, y: 0, busy: false, done: false };
+  function measureBand(fw, fh) {
+    if (!fw || !fh || bandCache.busy) return;
+    var key = fw + 'x' + fh;
+    if (bandCache.key !== key) {
+      bandCache.key = key; bandCache.tries = 0; bandCache.x = 0; bandCache.y = 0; bandCache.done = false;
+    }
+    if (bandCache.done || bandCache.tries >= 6) return;
+    /* the first frames of a DOS boot are black: wait until the game has had time
+       to draw something, otherwise the measurement reads a dark screen */
+    if (st.startedAt && Date.now() - st.startedAt < 2000) return;
+    var e = st.emu || window.EJS_emulator, gm = e && e.gameManager;
+    if (!gm || !gm.screenshot || !window.createImageBitmap) return;
+    bandCache.busy = true;
+    bandCache.tries++;
+    var keepKey = key;
+    function settle() { bandCache.busy = false; }
+    Promise.resolve()
+      .then(function () { return gm.screenshot(); })
+      .then(function (bytes) {
+        if (!bytes || !bytes.length) return null;
+        return createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+      })
+      .then(function (bmp) {
+        if (!bmp) { settle(); return; }
+        var cv = document.createElement('canvas');
+        cv.width = bmp.width; cv.height = bmp.height;
+        var cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.drawImage(bmp, 0, 0);
+        var d = cx.getImageData(0, 0, bmp.width, bmp.height).data;
+        function lit(px, py) {
+          var i = (py * bmp.width + px) * 4;
+          return (d[i] + d[i + 1] + d[i + 2]) > 24;
+        }
+        function rowLit(y) { for (var x = 0; x < bmp.width; x += 2) if (lit(x, y)) return true; return false; }
+        function colLit(x) { for (var y = 0; y < bmp.height; y += 2) if (lit(x, y)) return true; return false; }
+        var top = 0, bottom = 0, left = 0, right = 0;
+        while (top < bmp.height && !rowLit(top)) top++;
+        while (bottom < bmp.height && !rowLit(bmp.height - 1 - bottom)) bottom++;
+        while (left < bmp.width && !colLit(left)) left++;
+        while (right < bmp.width && !colLit(bmp.width - 1 - right)) right++;
+        function frac(a, b, full) {
+          var v = Math.min(a, b) / full;
+          return (v >= 0.02 && v <= 0.15) ? v : 0;   /* a fully dark frame reads 0 */
+        }
+        var empty = top >= bmp.height || bottom >= bmp.height;
+        var bx = frac(left, right, bmp.width), by = frac(top, bottom, bmp.height);
+        bmp.close && bmp.close();
+        if (bandCache.key !== keepKey) { settle(); return; }
+        if (empty) { settle(); return; }       /* boot / fade: the next fit tries again */
+        bandCache.x = bx; bandCache.y = by;
+        bandCache.done = true;                 /* measured once for this frame size */
+        fitKey = '';
+        fitPicture();
+        settle();
+      })
+      .catch(function () { settle(); });
+  }
+
   var fitKey = '';
   function fitPicture() {
     if (!st.started) return;
@@ -338,13 +423,26 @@
     var r = host.getBoundingClientRect();
     var W = r.width, H = r.height;
     if (!W || !H) return;
-    var A = 0;
-    try { A = (st.emu && st.emu.gameManager) ? st.emu.gameManager.getVideoDimensions('aspect') : 0; } catch (e) { A = 0; }
+    var A = 0, fw = 0, fh = 0;
+    try {
+      var gm = st.emu && st.emu.gameManager;
+      if (gm) {
+        A = gm.getVideoDimensions('aspect');
+        fw = gm.getVideoDimensions('width');
+        fh = gm.getVideoDimensions('height');
+      }
+    } catch (e) { A = 0; }
     var ok = A && isFinite(A) && A > 0.2 && A < 5;
+    if (st.rom && st.rom.sys === 'dos' && fw && fh) measureBand(fw, fh);
+    var bx = bandCache.x, by = bandCache.y;
     var cw = W, ch = H;
     if (ok) { if (W / H > A) cw = H * A; else ch = W / A; }
-    var kx = W / cw, ky = H / ch;
-    var key = [Math.round(W), Math.round(H), ok ? A.toFixed(4) : 'x', cw.toFixed(2), ch.toFixed(2)].join('|');
+    /* the emulated screen is the frame minus the core's band on each side: fit
+       THAT rectangle to the glass (1 - 2b) / 1 larger and shifted by the band */
+    var sx = W / (cw * (1 - 2 * bx)), sy = H / (ch * (1 - 2 * by));
+    var tx = -bx * cw * sx, ty = -by * ch * sy;
+    var key = [Math.round(W), Math.round(H), ok ? A.toFixed(4) : 'x', cw.toFixed(2), ch.toFixed(2),
+               bx.toFixed(4), by.toFixed(4)].join('|');
     if (key === fitKey) return;
     fitKey = key;
     var s = c.style;
@@ -359,7 +457,9 @@
     s.setProperty('object-fit', 'fill', 'important');
     s.setProperty('object-position', '0 0', 'important');
     s.setProperty('transform-origin', '0 0', 'important');
-    s.setProperty('transform', 'scale(' + kx.toFixed(5) + ',' + ky.toFixed(5) + ')', 'important');
+    s.setProperty('transform', (bx || by)
+      ? 'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + sx.toFixed(5) + ',' + sy.toFixed(5) + ')'
+      : 'scale(' + sx.toFixed(5) + ',' + sy.toFixed(5) + ')', 'important');
     if (host.style.overflow !== 'hidden') host.style.overflow = 'hidden';
   }
 
@@ -641,7 +741,7 @@
       if (/(^|\/)\.\.?(\/|$)/.test(n)) { changed = true; continue; }
       if (/^(__MACOSX\/|\._)/i.test(n)) { changed = true; continue; }
       if (/\.(url|lnk|ico)$/i.test(n)) { changed = true; continue; }
-      list.push({ name: n, data: e.data });
+      list.push({ name: n, data: e.data, usize: e.usize || (e.data ? e.data.length : 0) });
     }
 
     /* a Windows DOSBox pack keeps its launcher bits in DosBox/ — including the
@@ -716,7 +816,15 @@
        too, so a game that lives in `GAME/` or `게임/` never started. */
     /* the list's names are final here (normalizeDos has already unwrapped one
        wrapper and renamed), so the planner must not unwrap a second time */
-    var plan = planDos(list, hint, true);
+    /* v1.30 — a launcher (.bat/.conf) that mounts a CD image by name makes a small
+       .img a disc; only the mount lines are looked at, never the start command */
+    var mountText = '';
+    for (i = 0; i < list.length; i++) {
+      if (!/\.(bat|cmd|conf)$/i.test(list[i].name)) continue;
+      var mt = latin1Str(list[i].data);
+      if (/imgmount/i.test(mt)) mountText += mt + '\n';
+    }
+    var plan = planDos(list, hint, true, mountText);
     /* v1.26: a .cue names its track file by name — when that name was aliased
        (캠퍼스.BIN → F02.BIN) the cue still points at the old one and dosbox_pure
        mounts an empty drive. Write the name that is actually in the archive. */
@@ -771,6 +879,15 @@
      their ORIGINAL compressed bytes as Blob slices — no inflate, no copy — with
      a fresh DOSBOX.CONF in front. Memory stays flat whatever the archive size. */
   var LARGE_ZIP = 64 * 1024 * 1024;
+  /* v1.30 — the point where the light path is worth it is much lower than where
+     the browser refuses the clone. 《어쩐지 좋은일이 생길 것 같은 저녁》 is a 20MB
+     zip that holds 51MB (NIGHT.RES alone is 50MB), and the small path inflated
+     every entry and then wrote a new 51MB zip in this thread: two extra copies of
+     the whole game plus a JavaScript inflate, which on a phone is tens of seconds
+     of “롬 불러오는 중…” and enough memory to kill the tab. Past this size the
+     archive is planned from its central directory instead (no inflate, entries
+     keep their own compressed bytes), so even a mid-sized pack loads flat. */
+  var HEAVY_ZIP = 24 * 1024 * 1024;
 
   function sliceBuf(blob, a, b) { return blob.slice(a, Math.min(b, blob.size)).arrayBuffer(); }
 
@@ -977,12 +1094,22 @@
 
   var DOS_EXEC = { bat: 1, cmd: 1, exe: 1, com: 1 };
   var DOS_CD_EXT = { cue: 0, iso: 1, img: 2, mdf: 3 };
+  /* v1.30 — an .img is not always a disc.
+     《노노무라 병원 사람들》 keeps its graphics in SAGWA.IMG (478KB) next to
+     SAGWA.DAT/SAGWA.FNT, and the planner mounted that data file as a CD:
+     `imgmount d "$C:\SAGWA.IMG" -t iso` answered "Could not load image file"
+     and the red banner sat over a game that was running fine. A real CD image
+     is at least a few megabytes, so a small .img/.mdf only counts when
+       · a .cue/.ccd of the same name sits beside it, or
+     · a launcher (.bat/.conf) mounts it by name with `-t iso`.
+     An .iso is a disc by definition and a .cue is only as good as its track. */
+  var CD_MIN_IMG = 5 * 1024 * 1024;
   var DOS_PREF = /^(play|start|game|run|go|launch|exec|boot|autoexec)/i;
   var DOS_SKIP = /^(setup|install|config|sound|uninst|readme|dos4gw|lh|ctmouse|mouse|keyb|choose)/i;
   var DOS_DIRNOISE = /(^|\/)(cd|cdrom|music|sound|sfx|movie|video|drivers?|utils?|temp|tmp|save|saves|backup|readme|docs?)$/i;
   var DOS_83 = /^[A-Za-z0-9_$#@!%&'()\-{}\[\]~`+]{1,8}$/;
 
-  function planDos(names, hintText, keepTree) {
+  function planDos(names, hintText, keepTree, mountText) {
     var keep = [], dropped = 0, notes = [];
 
     names.forEach(function (e) {
@@ -1140,15 +1267,46 @@
 
     /* the CD image, from the launcher if it names one, else the likeliest one.
        v1.26: a .cue whose track file is not in the archive cannot be mounted at
-       all, so it is only taken when nothing else is on offer. */
+       all, so it is only taken when nothing else is on offer.
+       v1.30: a small .img/.mdf is a data file unless something names it as a
+       disc (see CD_MIN_IMG at DOS_CD_EXT). */
+    /* a mount line inside a .bat/.conf names the disc even when the launcher's
+       own autoexec.conf does not (v1.30 — only used to allow the image, never
+       to choose what starts) */
+    if (!wantCd && mountText) {
+      String(mountText).split(/\r?\n/).forEach(function (ln) {
+        var t = ln.trim();
+        if (wantCd || !/^imgmount\b/i.test(t) || !/(cdrom|\-t\s*iso)/i.test(t)) return;
+        var q = /"([^"]+)"/.exec(t);
+        if (q) wantCd = q[1].replace(/^[A-Za-z]:/, '').replace(/\\/g, '/');
+      });
+    }
+
+    function cdSize(e) { return e.usize || (e.data ? e.data.length : 0); }
+    /* a small .img/.mdf with no .cue/.ccd beside it is a data file, not a disc
+       (v1.30). .iso and .cue keep their old handling: a cue without its track is
+       still offered last, because the banner then says why it cannot be used. */
+    function cdReal(e) {
+      if (!e || DOS_CD_EXT[e.ext] == null) return false;
+      if (e.ext !== 'img' && e.ext !== 'mdf') return true;
+      if (cdSize(e) >= CD_MIN_IMG) return true;
+      var stem = String(e.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
+      return keep.some(function (o) {
+        if (o === e || (o.dir || '') !== (e.dir || '') || (o.ext !== 'cue' && o.ext !== 'ccd')) return false;
+        return String(o.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase() === stem;
+      });
+    }
+
     var cdE = null;
     if (wantCd) {
       var cHit = find(wantCd, '');
+      /* named by the launcher's own mount line: that one is a disc whatever it
+         weighs; anything found only by extension still has to pass cdReal */
       if (cHit && DOS_CD_EXT[cHit.e.ext] != null &&
           !(cHit.e.ext === 'cue' && !cueTrack(keep, cHit.e))) cdE = cHit.e;
     }
     if (!cdE) {
-      var cds = keep.filter(function (e) { return DOS_CD_EXT[e.ext] != null; });
+      var cds = keep.filter(cdReal);
       cds.forEach(function (e) { if (e.ext === 'cue' && !cueTrack(keep, e)) e.noTrack = true; });
       cds.sort(function (x, y) {
         return ((x.noTrack ? 9 : 0) - (y.noTrack ? 9 : 0)) ||
@@ -1286,8 +1444,27 @@
       var hintP = hintE
         ? localOffsets(blob, [hintE]).then(function () { return readEntryText(blob, hintE, 65536); })
         : Promise.resolve(null);
-      return hintP.then(function (hintBytes) {
-        var plan = planDos(entries, hintBytes ? latin1Str(hintBytes) : '');
+      /* v1.30 — the small launchers are read too, only to see whether one of them
+         mounts a CD image by name (`imgmount d "disc.img" -t iso`): that is the
+         one case where a small .img is a disc. Never used to pick the start file. */
+      var mountEs = [];
+      entries.forEach(function (e) {
+        if (mountEs.length >= 6 || e === hintE) return;
+        if (/\.(bat|cmd|conf)$/i.test(String(e.name || '')) && (e.usize || 0) <= 65536) mountEs.push(e);
+      });
+      var mountP = mountEs.length
+        ? localOffsets(blob, mountEs).then(function () {
+            return Promise.all(mountEs.map(function (e) {
+              return readEntryText(blob, e, 65536).catch(function () { return null; });
+            }));
+          }).then(function (texts) {
+            return texts.map(function (b) { return b ? latin1Str(b) : ''; })
+                        .filter(function (t) { return /imgmount/i.test(t || ''); }).join('\n');
+          }).catch(function () { return ''; })
+        : Promise.resolve('');
+      return Promise.all([hintP, mountP]).then(function (read) {
+        var hintBytes = read[0], mountText = read[1];
+        var plan = planDos(entries, hintBytes ? latin1Str(hintBytes) : '', false, mountText);
         if (!plan.keep.length) return { blob: null, reason: '압축 안에 쓸 수 있는 파일이 없습니다' };
 
         return localOffsets(blob, plan.keep).then(function () {
@@ -1370,7 +1547,7 @@
       return readZipIndex(rom.blob).then(function (list) {
         var total = 0;
         list.forEach(function (e) { total += e.usize || 0; });
-        if (total > LARGE_ZIP) return lightPatch(rom, mode);
+        if (total > HEAVY_ZIP) return lightPatch(rom, mode);
         return smallDos(rom, mode);
       }).catch(function (e) {
         try { console.warn('[PA] 도스 롬 목록 읽기 실패 · 작은 파일 경로로', e); } catch (x) {}
@@ -1405,7 +1582,10 @@
     /* a loose .exe/.com gets the same treatment: it is packed with the same
        start-up file, so it also boots from a plain drive (v1.23) */
     var load = single
-      ? rom.blob.arrayBuffer().then(function (b) { return [{ name: rom.name, data: new Uint8Array(b) }]; })
+      ? rom.blob.arrayBuffer().then(function (b) {
+          var u8 = new Uint8Array(b);
+          return [{ name: rom.name, data: u8, usize: u8.length }];
+        })
       : rom.blob.arrayBuffer().then(readZip);
     return load.then(function (entries) {
       var res = normalizeDos(entries, mode);
@@ -1580,6 +1760,7 @@
   function onStarted() {
     if (st.started) return;
     st.started = true;
+    st.startedAt = Date.now();
     clearTimeout(st.bootTimer);
     st.emu = window.EJS_emulator || null;
     try { if (st.emu) st.emu.toggleVirtualGamepad(false); } catch (e) {}
@@ -2086,11 +2267,7 @@
     /* v1.29 — held sideways there is no room for the round chip on the glass:
        the same tool waits in the top band of the handheld layout instead. */
     var tb = id('pt-kb2');
-    if (tb) {
-      var lap = false;
-      try { lap = window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches; } catch (e) { lap = false; }
-      tb.hidden = !(on && lap);
-    }
+    if (tb) tb.hidden = !(on && lapOn());
     if (!on) closeKb();
   }
 
@@ -2402,8 +2579,9 @@
     launch: launch,
     eject: eject,
     layout: layout,
+    band: function () { return bandCache; },
     normalize: function (entries, mode) { return normalizeDos(entries, mode); },
-    plan: function (entries, hint) { return planDos(entries, hint || ''); },
+    plan: function (entries, hint, mount) { return planDos(entries, hint || '', false, mount || ''); },
     conf: function (planObj, mode) { return dosConf(planObj, mode || 'conf'); },
     readZip: readZip,
     readZipIndex: readZipIndex,

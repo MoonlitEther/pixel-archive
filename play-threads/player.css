@@ -241,16 +241,20 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
 .pt-kbbtn {
   position: absolute;
   /* v1.27 — inside the glass's rounded corner, like the FPS pill (the offsets
-     follow the corner radius the layout script measures on the glass). */
+     follow the corner radius the layout script measures on the glass).
+     v1.30 — a chip instead of a circle: the 「키」 label used to hang off the
+     bottom edge (bottom:-9px), where it fell outside the round button and over
+     the game art, and on the phone it read as a stray glyph to the right of the
+     chip. Icon and label now sit inside one pill, so nothing can clip. */
   right: calc(var(--pa9-rx, 40px) * 0.34 + 3px);
   top: calc(var(--pa9-ry, 40px) * 0.34 + 3px);
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  display: flex;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  gap: 5px;
+  border-radius: 13px;
   font: inherit;
   font-size: 15px;
   line-height: 1;
@@ -276,21 +280,22 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
   opacity: .95;
 }
 .pt-kbbtn-t {
-  position: absolute;
-  bottom: -9px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 6.5px;
+  position: static;
+  bottom: auto;
+  left: auto;
+  transform: none;
+  font-size: 8px;
   font-weight: 800;
-  letter-spacing: .5px;
-  color: #a9e08a;
+  letter-spacing: .3px;
+  line-height: 1;
+  color: #b6ef97;
   text-shadow: 0 1px 2px #000;
 }
 .pt-kbbtn::after {
   content: "";
   position: absolute;
   inset: -3px;
-  border-radius: 50%;
+  border-radius: inherit;
   border: 1px solid #9cfb7133;
   animation: ptkbpulse 2.6s ease-in-out infinite;
 }

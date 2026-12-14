@@ -1161,8 +1161,12 @@ body.pa9-lock { overflow: hidden !important; }
    first and then writes what is left as --lap-l / --lap-r / --lap-t / --lap-b,
    so the grips and the bands are built out of exactly the pixels the tube does
    not use: no pad pixel can land on the picture, at any phone aspect.
+   v1.30 — the query is `any-pointer` and a short viewport as well: a few Android
+   browsers answer `pointer: coarse` with false on a touch phone, and the pad
+   then never appeared. A desktop window (1280x900) matches neither clause, so
+   the handheld still only comes up on something held sideways.
    ========================================================================== */
-@media (orientation: landscape) and (pointer: coarse) {
+@media (orientation: landscape) and (any-pointer: coarse), (orientation: landscape) and (max-height: 540px) {
   .crt-display.pa9-fs.pa9-play .pa9-pad,
   .crt-display.pa9-faux.pa9-play .pa9-pad {
     display: block !important;
