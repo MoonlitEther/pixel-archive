@@ -222,25 +222,22 @@
       plate[q].style.width = Math.round(gw) + 'px';
       plate[q].style.height = Math.round(gh) + 'px';
     }
-    var bw = gw, bh = gw * 0.75;
-    if (bh > gh) { bh = gh; bw = gh * 4 / 3; }
-    box.style.left = (gx + (gw - bw) / 2).toFixed(1) + 'px';
-    box.style.top = (gy + (gh - bh) / 2).toFixed(1) + 'px';
-    box.style.width = Math.round(bw) + 'px';
-    box.style.height = Math.round(bh) + 'px';
-    /* v1.26: cut the emulator picture with the glass's own corner. The radii come
-       from the glass rectangle in pixels (12% of its width, 15% of its height),
-       not from the smaller 4:3 box, and the box's own offset inside the glass is
-       inset out of them — so the picture's edge runs parallel to the curvature
-       instead of cutting a corner the bezel then shows through. The stage is
-       clipped rather than the whole box, so the FPS badge and the ⌨ chip that
-       ride in the box's corners keep their shape. */
-    var dxl = Math.max(0, (gw - bw) / 2), dyt = Math.max(0, (gh - bh) / 2);
-    var rxc = Math.max(2, gw * 0.12 - dxl), ryc = Math.max(2, gh * 0.15 - dyt);
-    var cut = 'inset(' + dyt.toFixed(1) + 'px ' + dxl.toFixed(1) + 'px round ' +
-              rxc.toFixed(1) + 'px ' + ryc.toFixed(1) + 'px)';
+    /* v1.27 — the picture area is the glass rectangle itself, exactly as on the
+       home page (see crt-play-v125.css / .js). The 4:3 box inside the glass left
+       a dark ring, and the bright game's own rounded corner inside that ring read
+       as a second glass edge; now the tube, the box, the emulator picture, the
+       scanline sheet and the reflection share one rectangle and one corner. */
+    box.style.left = gx.toFixed(1) + 'px';
+    box.style.top = gy.toFixed(1) + 'px';
+    box.style.width = Math.round(gw) + 'px';
+    box.style.height = Math.round(gh) + 'px';
+    var wrapEl = id('pt');
+    if (wrapEl) {
+      wrapEl.style.setProperty('--pa9-rx', Math.max(2, gw * 0.12).toFixed(1) + 'px');
+      wrapEl.style.setProperty('--pa9-ry', Math.max(2, gh * 0.15).toFixed(1) + 'px');
+    }
     var stage = id('pt-stage');
-    if (stage) { stage.style.webkitClipPath = cut; stage.style.clipPath = cut; }
+    if (stage) { stage.style.webkitClipPath = ''; stage.style.clipPath = ''; }
   }
 
   function layoutSoon() { requestAnimationFrame(function () { layout(); }); }
@@ -1259,8 +1256,18 @@
 
   /* v1.26 — the conf leaves the CD mount's own output in PA_CD.LOG. Read it back
      once the picture is up and say plainly when the CD did not come up, instead
-     of leaving the game to ask for a disc the player cannot see. */
-  function cdCheck() {
+     of leaving the game to ask for a disc the player cannot see.
+     v1.27 — only a log that names the failure is a failure. 《캠퍼스 러브 스토리》
+     was mounted and running while the banner said otherwise: the conf's own
+     `if exist d:\*.*` probe answered "nothing there" even though the disc was
+     up (the log said `MSCDEX installed.`, no error), and the old test took the
+     missing PA-CD-OK line as a failure. A mount that reports MSCDEX installed or
+     `Drive D is mounted` and names no error is success — silence instead of a
+     warning. The probe is still read, but the error lines are what decide, and a
+     failed read is looked at once more a few seconds later in case the mount or
+     the retry only lands afterwards. */
+  var CD_ERR = /Could not load image file|Image file not found|Invalid file format|Unable to (?:open|load|mount|read)[^\r\n]*/i;
+  function cdCheck(tries) {
     var M = null;
     try { M = window.EJS_emulator && window.EJS_emulator.Module; } catch (e) { M = null; }
     if (!M || !M.FS) return;
@@ -1268,15 +1275,19 @@
     try { txt = new TextDecoder('latin1').decode(M.FS.readFile('/PA_CD.LOG')); } catch (e) { return; }
     txt = String(txt || '');
     if (!txt) return;
-    if (/PA-CD-FAIL/.test(txt)) {
-      var m = /Could not load image file[^\r\n]*/i.exec(txt) || /Image file not found[^\r\n]*/i.exec(txt) ||
-              /Invalid file format[^\r\n]*/i.exec(txt) || /MSCDEX[^\r\n]*/i.exec(txt);
+    var bad = CD_ERR.exec(txt);
+    if (bad) {
+      if ((tries || 0) < 1) { setTimeout(function () { cdCheck((tries || 0) + 1); }, 3500); return; }
       try { console.warn('[PA] CD 마운트 실패', txt.replace(/\r\n/g, ' | ')); } catch (e) {}
-      osd('CD 이미지를 D:로 걸지 못했습니다' + (m ? ' · ' + m[0] : '') +
+      osd('CD 이미지를 D:로 걸지 못했습니다 · ' + bad[0] +
           ' · 게임이 CD를 찾고 있다면 CD 이미지가 들어 있는 zip으로 다시 시도해 주세요', true);
-    } else if (/PA-CD-OK/.test(txt)) {
-      try { console.info('[PA] CD 마운트 OK', txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
+      return;
     }
+    /* no error named: MSCDEX / a mounted drive / a readable root all mean the
+       disc is there — and a probe that merely found nothing is not evidence. */
+    var ok = /MSCDEX installed|Drive D is mounted|PA-CD-OK/i.test(txt);
+    try { console.info('[PA] CD 마운트 ' + (ok ? 'OK' : '확인 불가') + ' · 로그',
+                       txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
   }
 
   function onStarted() {

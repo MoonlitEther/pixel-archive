@@ -41,8 +41,12 @@ button, select, input { font: inherit; }
 .pt-screen { background-color: #06080b; }
 .pt-screen .pa9 { background: transparent; }
 
-/* the glass reflection (the home page keeps this rule inline in index.html) */
+/* the glass reflection (the home page keeps this rule inline in index.html).
+   v1.27: absolutely positioned — as a static box it ignored the left/top the
+   layout script writes and sat 33px below the glass on this page, dragging its
+   dark vignette and inset shadow down the bright picture. */
 .pa9-glare {
+  position: absolute;
   background:
     radial-gradient(ellipse at 52% 50%, transparent 47%, #02080533 74%, #000c 100%),
     linear-gradient(132deg, #b9e0db16 0%, #9bdde007 20%, transparent 44%);
@@ -229,8 +233,10 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
 .pt-kbwrap[hidden] { display: none !important; }
 .pt-kbbtn {
   position: absolute;
-  right: 5px;
-  top: 5px;
+  /* v1.27 — inside the glass's rounded corner, like the FPS pill (the offsets
+     follow the corner radius the layout script measures on the glass). */
+  right: calc(var(--pa9-rx, 40px) * 0.34 + 3px);
+  top: calc(var(--pa9-ry, 40px) * 0.34 + 3px);
   width: 34px;
   height: 34px;
   padding: 0;

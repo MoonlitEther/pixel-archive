@@ -614,8 +614,11 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 .pa9-fps,
 .pt-fps {
   position: absolute;
-  left: 6px;
-  top: 6px;
+  /* v1.27 — the badge rides inside the glass's rounded corner: the offset follows
+     the corner radius the layout script sets (--pa9-rx/--pa9-ry, in pixels), so
+     the picture's clip never shaves the pill on a big screen. */
+  left: calc(var(--pa9-rx, 40px) * 0.34 + 3px);
+  top: calc(var(--pa9-ry, 40px) * 0.34 + 3px);
   z-index: 12;
   display: none;
   align-items: baseline;
@@ -810,6 +813,10 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
 .crt-display.pa9-fs .pa9-glare,
 .crt-display.pa9-faux .pa9-glare {
   display: block !important;
+  /* v1.27 — absolutely positioned, otherwise the inline left/top the layout
+     script writes are ignored and the reflection slides down out of the glass
+     (measured on /play-threads/: 33px too low, its shadow on the picture). */
+  position: absolute;
   z-index: 4;
   pointer-events: none;
   border-radius: inherit;
@@ -845,31 +852,30 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
    four corners of the picture sat outside the tube's curve and showed through
    over the dark bezel. The layout script now sets that corner in pixels taken
    from the glass rectangle; these rules are the fallback for the moment before
+   the script runs.
+   v1.27 — one rectangle and one curve for everything inside the glass. The box
+   is the glass rectangle itself (it used to be a 4:3 box inset inside the glass,
+   which left a dark ring and drew the bright picture's corner as a second curve)
+   and the tube, box, picture stage, scanline sheet and reflection all take the
+   same corner from --pa9-rx / --pa9-ry — the layout script writes those two
+   numbers in pixels off the glass, so no layer can drift from another again.
+   The rubber-stamped 12% / 15% stays only as the fallback for the instant before
    the script runs. */
 .crt-display.pa9-fs .pa9-tube,
 .crt-display.pa9-faux .pa9-tube,
+.crt-display.pa9-fs .pa9-box,
+.crt-display.pa9-faux .pa9-box,
+.crt-display.pa9-fs .pa9-stage,
+.crt-display.pa9-faux .pa9-stage,
 .crt-display.pa9-fs .pa9-scan,
 .crt-display.pa9-faux .pa9-scan,
 .crt-display.pa9-fs .pa9-glare,
 .crt-display.pa9-faux .pa9-glare {
-  clip-path: inset(0 round 12% / 15%);
-  -webkit-clip-path: inset(0 round 12% / 15%);
+  clip-path: inset(0 round var(--pa9-rx, 12%) var(--pa9-ry, 15%));
+  -webkit-clip-path: inset(0 round var(--pa9-rx, 12%) var(--pa9-ry, 15%));
 }
-.crt-display.pa9-fs .pa9-box,
-.crt-display.pa9-faux .pa9-box {
-  clip-path: inset(0 round 5% / 7%);
-  -webkit-clip-path: inset(0 round 5% / 7%);
-}
-/* v1.26 — the emulator picture itself is cut with the glass's own corner, while
-   the box keeps its gentler one: the badges that ride in the corners of the box
-   (FPS, ⌨) must not be shaved off by the curvature, and the picture is what
-   showed through over the bezel when it was cut more gently than the tube. */
 .crt-display.pa9-fs .pa9-stage,
-.crt-display.pa9-faux .pa9-stage {
-  clip-path: inset(0 round 12% / 15%);
-  -webkit-clip-path: inset(0 round 12% / 15%);
-  overflow: hidden;
-}
+.crt-display.pa9-faux .pa9-stage { overflow: hidden; }
 
 /* the live picture: positioned on the tube's screen by the layout script */
 .crt-display.pa9-fs .pa9-box,
@@ -883,7 +889,7 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   max-width: none;
   aspect-ratio: auto;
   background: #04070a;
-  border-radius: 5% / 7%;
+  border-radius: 0;
   overflow: hidden;
   box-shadow: inset 0 0 34px #000b, inset 0 0 4px #000;
 }
