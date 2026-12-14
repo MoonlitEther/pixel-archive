@@ -1,4 +1,9 @@
-/* PIXEL ARCHIVE v1.20 — 06 PLAY: one CRT in the game room, many systems.
+/* PIXEL ARCHIVE v1.21 — 06 PLAY: one CRT in the game room, many systems.
+   v1.21: on a portrait phone the fullscreen set is drawn 1.10x so the shelf above the
+   television stays out of the picture (only bezel, glass, SONY logo and speaker show),
+   and the scanline sheet is lighter (#00000020) so the game reads clearer. The portrait
+   glass rect and its curvature are unchanged from v1.20. Also, the DOS/PSP thread
+   player at /play-threads/ now wears this same room photograph, glass and pad.
    v1.20 fixes the fullscreen picture on the real photograph: the portrait glass
    rect is the untouched 1024x1536 photo again (the home 1.10x cut-out coordinates
    had pushed the game up over the top and side bezels), both photos are measured
@@ -22,7 +27,7 @@
 
   var CDN = 'https://cdn.emulatorjs.org/stable/data/';
   var ACCENT = '#d0f58b';
-  var VERSION = 'v1.20';
+  var VERSION = 'v1.21';
   /* 06 PLAY 코어: 에뮬레이터 본체(EmulatorJS)는 CDN 그대로 쓰고, 사이트에 직접
      빌드해 올린 코어만 EJS_paths 로 파일 단위 교체한다. 값은 cores/ 아래 파일의
      접두어. 목록에 없는 코어는 CDN 코어를 그대로 내려받는다. */
@@ -1405,8 +1410,13 @@
     var stageW = mr.width, stageH = Math.max(120, mr.height - barH);
     var ox = mr.left - sr.left, oy = mr.top - sr.top;
     /* the set itself has to fit the stage, with a little wall left around it so the
-       top of the bevel never runs into the edge of the screen (v1.20) */
-    var pad = tall ? 0.97 : 0.96;
+       top of the bevel never runs into the edge of the screen (v1.20).
+       v1.21 portrait: the phone is much taller than the 4:3 glass, so fitting the whole
+       set left the shelf of figures above the television in view. The set is drawn a
+       little larger than the stage now (1.10), which crops the wall above and below —
+       only the Trinitron bezel, glass, SONY logo and speaker stay on screen — while the
+       glass (PHOTO.tall.scr, untouched) still fits the width. */
+    var pad = tall ? 1.10 : 0.96;
     var k = Math.min(stageW * pad / (P.w * P.body[2]), stageH * pad / (P.h * P.body[3]));
     var iw = P.w * k, ih = P.h * k;
     var x0 = ox + stageW / 2 - (P.body[0] + P.body[2] / 2) * iw;

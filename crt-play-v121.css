@@ -1,4 +1,4 @@
-/* PIXEL ARCHIVE v1.14 — 06 PLAY: a multi-system emulator living inside the home CRT.
+/* PIXEL ARCHIVE v1.21 — 06 PLAY: a multi-system emulator living inside the home CRT.
    Everything here is scoped under .pa9 / .crt-display.pa9-* so the rest of the site is untouched.
    v1.14: the small-window picker no longer clips its buttons (portrait phones) and landscape
    fullscreen keeps a translucent touch pad on both sides; v1.13's Saturn / MAME switch / BIOS
@@ -693,7 +693,7 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   pointer-events: none;
   z-index: 3;
   border-radius: inherit;
-  background: repeating-linear-gradient(0deg, #00000030 0 1px, transparent 1px 4px);
+  background: repeating-linear-gradient(0deg, #00000020 0 1px, transparent 1px 4px);
 }
 .pa9-glare, .pa9-scan { display: none !important; }
 .crt-display.pa9-fs .pa9-glare,
