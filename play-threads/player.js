@@ -238,9 +238,59 @@
     }
     var stage = id('pt-stage');
     if (stage) { stage.style.webkitClipPath = ''; stage.style.clipPath = ''; }
+    fitPicture();
   }
 
   function layoutSoon() { requestAnimationFrame(function () { layout(); }); }
+
+  /* =====================================================================
+     v1.28 — the picture fills the glass
+     Up to v1.27 the emulated picture kept its own aspect ratio inside the glass
+     rectangle, so a 16:10 DOS screen on a 1.32 glass left a 23px black band at
+     the top and bottom and a 4:3 console left ~55px pillars at the sides — and
+     on the phone the bands did not even look symmetric (a bar only at the top).
+
+     The core draws into the whole canvas buffer at its own aspect, so the bars
+     are part of the frame, not something CSS can stretch away. Instead we give
+     the canvas a box with exactly the picture's aspect (the core's own
+     getVideoDimensions('aspect'), which is what it letterboxes to), then stretch
+     that box onto the glass with a transform: the picture is drawn edge to edge
+     and the transform only widens or lengthens it, so all four sides reach the
+     glass and the five glass layers keep their one shared corner. */
+  var fitKey = '';
+  function fitPicture() {
+    if (!st.started) return;
+    var host = id('pt-game'), stage = id('pt-stage');
+    if (!host || !stage || stage.hidden) return;
+    var c = host.querySelector('canvas');
+    if (!c) return;
+    var r = host.getBoundingClientRect();
+    var W = r.width, H = r.height;
+    if (!W || !H) return;
+    var A = 0;
+    try { A = (st.emu && st.emu.gameManager) ? st.emu.gameManager.getVideoDimensions('aspect') : 0; } catch (e) { A = 0; }
+    var ok = A && isFinite(A) && A > 0.2 && A < 5;
+    var cw = W, ch = H;
+    if (ok) { if (W / H > A) cw = H * A; else ch = W / A; }
+    var kx = W / cw, ky = H / ch;
+    var key = [Math.round(W), Math.round(H), ok ? A.toFixed(4) : 'x', cw.toFixed(2), ch.toFixed(2)].join('|');
+    if (key === fitKey) return;
+    fitKey = key;
+    var s = c.style;
+    s.setProperty('position', 'absolute', 'important');
+    s.setProperty('left', '0', 'important');
+    s.setProperty('top', '0', 'important');
+    s.setProperty('margin', '0', 'important');
+    s.setProperty('width', cw.toFixed(2) + 'px', 'important');
+    s.setProperty('height', ch.toFixed(2) + 'px', 'important');
+    s.setProperty('max-width', 'none', 'important');
+    s.setProperty('max-height', 'none', 'important');
+    s.setProperty('object-fit', 'fill', 'important');
+    s.setProperty('object-position', '0 0', 'important');
+    s.setProperty('transform-origin', '0 0', 'important');
+    s.setProperty('transform', 'scale(' + kx.toFixed(5) + ',' + ky.toFixed(5) + ')', 'important');
+    if (host.style.overflow !== 'hidden') host.style.overflow = 'hidden';
+  }
 
   /* =====================================================================
      zip tools — read a dos zip, normalise it, write it back (stored)
@@ -1312,7 +1362,11 @@
     renderCtrl();
     syncKbBtn();
     syncMouse();
+    fitKey = '';
     layoutSoon();
+    fitPicture();
+    setTimeout(fitPicture, 250);
+    setTimeout(fitPicture, 1200);
   }
 
   function startWith(files) {
@@ -1431,26 +1485,63 @@
     F1: { key: 'F1', code: 'F1', kc: 112, label: 'F1' },
     F2: { key: 'F2', code: 'F2', kc: 113, label: 'F2' },
     F3: { key: 'F3', code: 'F3', kc: 114, label: 'F3' },
-    F4: { key: 'F4', code: 'F4', kc: 115, label: 'F4' }
+    F4: { key: 'F4', code: 'F4', kc: 115, label: 'F4' },
+    /* v1.28 — pseudo keys: a pad button can be the DOS mouse instead of a key,
+       and the left stick can walk the pointer. They carry no key event at all;
+       dosPress()/dosAxis() see the id and send mouse events to the canvas. */
+    ML: { key: '', code: '', kc: 0, label: '마우스 좌클릭', mouse: 'left' },
+    MR: { key: '', code: '', kc: 0, label: '마우스 우클릭', mouse: 'right' },
+    MM: { key: '', code: '', kc: 0, label: '마우스 이동', mouse: 'move' },
+    ARR: { key: '', code: '', kc: 0, label: '방향키(십자)', dirs: true }
   };
-  var KBPAL = ['Enter', 'Space', 'Escape', 'Tab', 'Shift', 'Ctrl', 'Alt', 'Backspace',
+  var KBPAL = ['ML', 'MR', 'MM', 'ARR',
+               'Enter', 'Space', 'Escape', 'Tab', 'Shift', 'Ctrl', 'Alt', 'Backspace',
                'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
                'Y', 'N', 'Z', 'X', 'C', 'W', 'A', 'S', 'D', '1', '2', '3', '4', 'F1', 'F2', 'F3', 'F4'];
-  var KBDEF = { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight',
-                A: 'Enter', B: 'Space', X: 'Escape', Y: 'Alt',
+  /* v1.28 — the DOS defaults are the ones a Korean dos game on a phone needs:
+     A=Enter, B=Esc, X=마우스 우클릭, Y=마우스 좌클릭, left stick=마우스 이동. */
+  var KBDEF = { LSTICK: 'MM',
+                UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight',
+                A: 'Enter', B: 'Escape', X: 'MR', Y: 'ML',
                 START: 'Enter', SELECT: 'Tab', L: 'Shift', R: 'Ctrl', L2: 'F1', R2: 'F2' };
   var KBCTL = [
+    ['LSTICK', 'L스틱'],
     ['UP', '십자 ↑'], ['DOWN', '십자 ↓'], ['LEFT', '십자 ←'], ['RIGHT', '십자 →'],
     ['A', 'A 버튼'], ['B', 'B 버튼'], ['X', 'X 버튼'], ['Y', 'Y 버튼'],
     ['START', 'START'], ['SELECT', 'SELECT'], ['L', 'L1'], ['R', 'R1'],
     ['L2', 'L2'], ['R2', 'R2']
   ];
   var KB_LS = 'pa.doskeys.v1';
+  var KB_VER = 2;
+  /* the v1 defaults (A=Enter, B=Space, X=Esc, Y=Alt) — a stored map that still
+     holds one of these on B/X/Y was never touched by the player, so v1.28 drops
+     it and the new default shows. Anything else is a real customisation. */
+  var KB_OLD = { B: 'Space', X: 'Escape', Y: 'Alt' };
+
+  function kbPrune(m) {
+    var hit = false;
+    if (!m || typeof m !== 'object') return false;
+    Object.keys(KB_OLD).forEach(function (ctl) {
+      if (m[ctl] === KB_OLD[ctl]) { delete m[ctl]; hit = true; }
+    });
+    return hit;
+  }
+  function kbMigrate(o) {
+    if (kbPrune(o.g)) { /* o.g is {컨트롤: 키} */ }
+    if (o.r && typeof o.r === 'object') {
+      Object.keys(o.r).forEach(function (k) { kbPrune(o.r[k]); });
+    }
+    o.v = KB_VER;
+    kbStore(o);
+    return o;
+  }
 
   function kbLoad() {
     try {
       var o = JSON.parse(localStorage.getItem(KB_LS) || '{}');
-      return (o && typeof o === 'object') ? o : {};
+      if (!o || typeof o !== 'object') return {};
+      if (o.v !== KB_VER) o = kbMigrate(o);
+      return o;
     } catch (e) { return {}; }
   }
   function kbStore(o) { try { localStorage.setItem(KB_LS, JSON.stringify(o)); } catch (e) {} }
@@ -1533,13 +1624,13 @@
     if (i == null) return;
     try { e.gameManager.simulateInput(0, i, on ? 1 : 0); } catch (err) {}
   }
-  /* the pad's buttons, as DOS keys */
+  /* the pad's buttons, as DOS keys — or, when the mapping says so, as the
+     emulated mouse (v1.28: Y=좌클릭, X=우클릭 by default) */
   function dosPress(b, on) {
-    if (b === 'UP' || b === 'DOWN' || b === 'LEFT' || b === 'RIGHT') {
-      /* D-pad and left stick share one direction set: refcount the key, so
-         letting go of one does not drop the other */
-    }
-    kbHold(st.kbmap[b], on);
+    var id = st.kbmap[b], d = kbDesc(id);
+    if (d && d.mouse === 'left') { mouseBtn(0, on); return; }
+    if (d && d.mouse === 'right') { mouseBtn(2, on); return; }
+    kbHold(id, on);
   }
   /* sticks → analog axes (RetroArch indices 16..23, +-32767) */
   function padAxis(name, x, y) {
@@ -1553,9 +1644,14 @@
       e.gameManager.simulateInput(0, A[3], y < 0 ? Math.round(-32767 * y) : 0);
     } catch (err) {}
   }
-  /* in DOS a stick walks with the arrow keys (hold past 34% of the travel) */
+  /* in DOS a stick walks with the arrow keys (hold past 34% of the travel),
+     unless its mapping says 마우스 이동 — then it drives the emulated pointer */
   var stickDirs = { L: {}, R: {} };
   function dosAxis(name, x, y) {
+    if (name === 'L') {
+      var lid = st.kbmap.LSTICK || 'MM', ld = kbDesc(lid);
+      if (!ld || ld.mouse === 'move') { mouseStick(x, y); return; }
+    }
     var t = 0.34, want = {
       LEFT: x < -t, RIGHT: x > t, UP: y < -t, DOWN: y > t
     };
@@ -1566,6 +1662,59 @@
       cur[d] = on;
       dosPress(d, on);
     });
+  }
+
+  /* ---------------- the left stick as the DOS mouse ----------------
+     A finger on the stick tilts it; every frame the pointer travels a little in
+     that direction, so a small tilt creeps and a full tilt crosses the glass in
+     about a second. The events go to the emulator's canvas as real mouse events
+     (clientX/clientY and movementX/Y), which is what the core's own mouse
+     callback in Emscripten reads. */
+  var mStick = { x: 0, y: 0, raf: 0, at: 0, pos: null, btn: 0 };
+  var lastMouse = null;      /* where the pointer last went (stick or finger) */
+
+  function glassOnce() {
+    var g = id('pt-box');
+    if (!g) return null;
+    var r = g.getBoundingClientRect();
+    return (r.width && r.height) ? r : null;
+  }
+  function mouseStick(x, y) {
+    mStick.x = x || 0; mStick.y = y || 0;
+    if (Math.abs(mStick.x) < 0.02 && Math.abs(mStick.y) < 0.02) { mStick.x = mStick.y = 0; return; }
+    if (!mStick.raf) { mStick.at = performance.now(); mStick.raf = requestAnimationFrame(mStickTick); }
+  }
+  function mStickTick(now) {
+    mStick.raf = 0;
+    var dt = Math.min(64, Math.max(0, now - mStick.at));
+    mStick.at = now;
+    var x = mStick.x, y = mStick.y;
+    if (!x && !y) return;
+    var g = glassOnce();
+    if (!g) return;
+    if (!mStick.pos) mStick.pos = { x: g.x + g.width / 2, y: g.y + g.height / 2 };
+    var D = 0.10;                       /* dead zone */
+    var sx = Math.abs(x) <= D ? 0 : (x - (x > 0 ? D : -D)) / (1 - D);
+    var sy = Math.abs(y) <= D ? 0 : (y - (y > 0 ? D : -D)) / (1 - D);
+    /* full tilt = 0.9 glass widths (or heights) per second */
+    var dx = sx * g.width * 0.9 * dt / 1000;
+    var dy = sy * g.height * 0.9 * dt / 1000;
+    mStick.pos.x = Math.max(g.x + 1, Math.min(g.x + g.width - 1, mStick.pos.x + dx));
+    mStick.pos.y = Math.max(g.y + 1, Math.min(g.y + g.height - 1, mStick.pos.y + dy));
+    mouseTo('mousemove', mStick.pos.x, mStick.pos.y, mStick.btn, 0, dx, dy);
+    if (sx || sy) mStick.raf = requestAnimationFrame(mStickTick);
+  }
+  function mouseBtn(button, on) {
+    var pos = lastMouse || mStick.pos;
+    if (!pos) { var g = glassOnce(); if (g) pos = { x: g.x + g.width / 2, y: g.y + g.height / 2 }; }
+    if (!pos) return;
+    if (!mStick.pos) mStick.pos = { x: pos.x, y: pos.y };
+    mStick.btn = on ? (button === 2 ? 2 : 1) : 0;
+    var mask = 0;
+    if (mStick.btn === 1) mask = 1;
+    else if (mStick.btn === 2) mask = 2;
+    mouseTo(on ? 'mousedown' : 'mouseup', pos.x, pos.y, mask, button || 0, 0, 0);
+    if (!on) mStick.btn = 0;
   }
 
   function mountPad() {
@@ -1626,7 +1775,7 @@
       '<span class="pt-kbp-tag">' + (hasPer ? '이 게임 전용 키 있음' : '기본값 사용 중') + '</span></div>' +
       '<div class="pt-kbp-f"><button type="button" class="pt-kbp-btn" data-act="reset">' +
       (sc === 'all' ? '전체 기본값' : '이 게임 기본값') + '</button>' +
-      '<span class="pt-kbp-note">십자·L스틱은 같은 방향키를 씁니다<br>패널 밖을 누르면 닫힙니다</span></div>';
+      '<span class="pt-kbp-note">L스틱 = 마우스 이동 · 십자 = 방향키<br>패널 밖을 누르면 닫힙니다</span></div>';
   }
   function ctlLabel(c) {
     for (var i = 0; i < KBCTL.length; i++) if (KBCTL[i][0] === c) return KBCTL[i][1];
@@ -1705,10 +1854,13 @@
     if (!layer) return;
     layer.hidden = !(st.started && isDos() && st.touchMouse !== false);
   }
-  function mouseTo(type, x, y, buttons) {
+  function mouseTo(type, x, y, buttons, button, mx, my) {
     var c = document.querySelector('#pt-game canvas');
     if (!c) return;
-    var o = { clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: buttons || 0,
+    lastMouse = { x: x, y: y };
+    var o = { clientX: x, clientY: y, screenX: x, screenY: y,
+              button: button || 0, buttons: buttons || 0,
+              movementX: mx || 0, movementY: my || 0,
               bubbles: true, cancelable: true, view: window };
     try { c.dispatchEvent(new MouseEvent(type, o)); } catch (e) {}
   }
@@ -1737,6 +1889,13 @@
     layer.addEventListener('pointerup', end, { passive: false });
     layer.addEventListener('pointercancel', end, { passive: false });
     layer.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    /* v1.28 — X is the DOS right click now, so the browser menu must never open
+       over the glass (a long press or a right click on the canvas) */
+    document.addEventListener('contextmenu', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('#pt-game') || t.closest('#pt-mouse')) e.preventDefault();
+    }, true);
   }
 
   /* portrait: the pad lives under the set (crt-play-v121.css decides), landscape:
@@ -1904,6 +2063,10 @@
     document.addEventListener('webkitfullscreenchange', syncFull);
     window.addEventListener('resize', function () { layoutSoon(); });
     window.addEventListener('orientationchange', function () { setTimeout(layoutSoon, 220); });
+    /* a DOS game changes video mode (320x200 → 640x480, text → graphics) and a
+       console swaps between 240p and 480i, so the picture's aspect can change
+       while it runs: look every two seconds and re-fit only when it did */
+    setInterval(fitPicture, 2000);
     document.addEventListener('click', function () {
       /* the emulator needs focus for DOS keyboard input */
       if (st.started && st.rom && sysOf(st.rom.sys).id === 'dos') {

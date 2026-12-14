@@ -931,9 +931,10 @@
       '<style>' +
       'html,body{margin:0;height:100%;background:#000;overflow:hidden;' +
       'font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#cfe9d5}' +
-      '#game{width:100%;height:100%;position:relative;display:flex;align-items:center;justify-content:center}' +
+      '#game{width:100%;height:100%;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}' +
       '#game>div{height:100%!important;width:100%!important}' +
-      '#game canvas{max-width:100%!important;max-height:100%!important;object-fit:contain}' +
+      /* v1.28 — the picture is stretched onto the glass, never letterboxed */
+      '#game canvas{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:fill;object-position:0 0}' +
       '.ejs_menu_bar,.ejs_virtualGamepad_open,.ejs_virtualGamepad_parent,.ejs_menu_button{display:none!important}' +
       'body.pa9-adv .ejs_menu_bar{display:flex!important}' +
       '</style><script src="pa-fps-v125.js?v=125"><\/script></head><body><div id="game"></div><script>(function(){' +
@@ -977,12 +978,36 @@
       's.onerror=function(){post("error","EmulatorJS 로더를 내려받지 못했습니다 (네트워크 확인)");};' +
       'document.body.appendChild(s);' +
       '}' +
+      /* v1.28 — the picture fills the glass.
+         The core draws into the whole canvas buffer at the game's own aspect, so
+         the black bands are part of the frame and CSS cannot stretch them away.
+         Give the canvas a box with exactly that aspect (the core's own
+         getVideoDimensions("aspect")), then scale the box onto the glass: the
+         frame is drawn edge to edge and the transform only widens or lengthens
+         it, so all four sides reach the glass and the five glass layers keep
+         their one shared corner. */
+      'function fit(){var e=window.EJS_emulator,c=document.querySelector("#game canvas");if(!e||!c)return;' +
+      'var W=document.documentElement.clientWidth||document.body.clientWidth,H=document.documentElement.clientHeight||document.body.clientHeight;' +
+      'if(!W||!H)return;var A=0;try{A=e.gameManager.getVideoDimensions("aspect")}catch(err){}' +
+      'var ok=A&&isFinite(A)&&A>0.2&&A<5,cw=W,ch=H;if(ok){if(W/H>A)cw=H*A;else ch=W/A;}' +
+      'var kx=W/cw,ky=H/ch,key=[Math.round(W),Math.round(H),ok?A.toFixed(4):"x",cw.toFixed(2),ch.toFixed(2)].join("|");' +
+      'if(key===window.PA_FIT_KEY)return;window.PA_FIT_KEY=key;var s=c.style;' +
+      's.setProperty("position","absolute","important");s.setProperty("left","0","important");s.setProperty("top","0","important");' +
+      's.setProperty("margin","0","important");' +
+      's.setProperty("width",cw.toFixed(2)+"px","important");s.setProperty("height",ch.toFixed(2)+"px","important");' +
+      's.setProperty("max-width","none","important");s.setProperty("max-height","none","important");' +
+      's.setProperty("object-fit","fill","important");s.setProperty("object-position","0 0","important");' +
+      's.setProperty("transform-origin","0 0","important");' +
+      's.setProperty("transform","scale("+kx.toFixed(5)+","+ky.toFixed(5)+")","important");}' +
+      'window.addEventListener("resize",function(){setTimeout(fit,60)});' +
+      'setInterval(function(){if(started)fit()},2000);' +
       'function watch(){var n=0;var t=setInterval(function(){' +
       'var e=window.EJS_emulator,c=document.querySelector("#game canvas");' +
       'if(e&&e.failedToStart&&!started){started=true;clearInterval(t);' +
       'post("failed","코어가 게임을 시작하지 못했습니다");return}' +
       // e.started 는 코어가 첫 프레임을 실제로 그렸을 때만 true — 캔버스 크기만 보지 않는다
       'if(e&&e.started&&c&&c.width>0&&!started){started=true;clearInterval(t);try{e.toggleVirtualGamepad(false)}catch(err){}' +
+      'fit();setTimeout(fit,250);setTimeout(fit,1200);' +
       /* the FPS badge: count the frames this canvas really paints, report twice a second */
       'try{window.PA_FPS.meter(window,function(v,m,low){post("fps",{v:v,m:m,low:low})})}catch(err){}' +
       'var dims=c.width+"x"+c.height;if(contentBad){post("failed","코어는 켜졌지만 게임 콘텐츠를 열지 못했습니다");return}' +
