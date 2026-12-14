@@ -1266,7 +1266,7 @@
      warning. The probe is still read, but the error lines are what decide, and a
      failed read is looked at once more a few seconds later in case the mount or
      the retry only lands afterwards. */
-  var CD_ERR = /Could not load image file|Image file not found|Invalid file format|Unable to (?:open|load|mount|read)[^\r\n]*/i;
+  var CD_ERR = /(?:Could not load image file|Image file not found|Invalid file format|Unable to (?:open|load|mount|read))[^\r\n]*/i;
   function cdCheck(tries) {
     var M = null;
     try { M = window.EJS_emulator && window.EJS_emulator.Module; } catch (e) { M = null; }
