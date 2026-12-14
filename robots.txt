@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://moonlitether.github.io/pixel-archive/sitemap.xml
