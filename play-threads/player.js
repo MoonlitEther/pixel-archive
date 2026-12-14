@@ -1,4 +1,4 @@
-/* PIXEL ARCHIVE v1.21 — play-threads: DOS · PSP player.
+/* PIXEL ARCHIVE v1.23 — play-threads: DOS · PSP player.
    Runs as its own top-level page so coi-serviceworker can hand it COOP/COEP and
    SharedArrayBuffer becomes available: dosbox_pure and ppsspp are thread-only
    cores and cannot start inside the normal home page (GitHub Pages sends no
@@ -17,8 +17,17 @@
       inside the content as its own config, and "PLAY_HAN" is not one), and a
       zip whose first entry is not an executable. The fix is what the core
       documents: drop the launcher folder and stray conf, unpack a single
-      wrapper folder, keep names DOS can read, and add `DOSBOX.BAT` (first entry)
-      that starts the game — the core runs that instead of showing its menu.
+      wrapper folder, keep names DOS can read, and lead with a file that starts
+      the game — the core runs that instead of showing its menu.
+   3) v1.23 — the first entry is `DOSBOX.CONF`, not `DOSBOX.BAT`. Handing the
+      core a .bat makes it take its "game drive" path, and that path kills the
+      wasm core on some protected-mode (DOS/4GW) games: 《어쩐지 좋은일이 생길
+      것 같은 저녁》 died there with "Failed to start game" while the very same
+      files ran fine from a plain drive. The .conf content mounts the archive as
+      a normal drive (`mount c /`) and runs the game from `[autoexec]`, which is
+      the path that works. The .bat route stays as a one-time automatic fallback
+      when the core reports a start error, and such an error now stops the boot
+      spinner instead of spinning forever.
 */
 (function () {
   'use strict';
@@ -53,7 +62,8 @@
 
   var st = {
     sys: 'dos', rom: null, running: false, started: false, bootTimer: 0, osdTimer: 0,
-    emu: null, db: null, paused: false, lib: [], padHidden: false, launchSeq: 0
+    emu: null, db: null, paused: false, lib: [], padHidden: false, launchSeq: 0,
+    src: null, dosMode: 'conf', altTried: false
   };
 
   function id(x) { return document.getElementById(x); }
@@ -335,7 +345,7 @@
      can actually mount: it reads a .conf inside the content as its own config,
      it shows its start menu (sometimes empty) when the archive does not lead
      with an executable, and DOS itself only sees 8.3 names. */
-  function normalizeDos(entries) {
+  function normalizeDos(entries, mode) {
     var changed = false, notes = [], list = [], i, e;
 
     for (i = 0; i < entries.length; i++) {
@@ -441,10 +451,15 @@
       if (!c) return '';
       var q = c.split(/\s+/)[0].replace(/\\/g, '/');
       var b = q.split('/').pop().toLowerCase();
+      /* a launcher may start an extensionless command (e.g. `PLAY_HAN`, a .bat
+         without the extension) — match that name first */
+      for (var z = 0; z < list.length; z++) {
+        if (list[z].name.toLowerCase().split('/').pop() === b) return list[z].name.replace(/\//g, '\\');
+      }
       var cands = /\./.test(b) ? [b] : [b + '.bat', b + '.exe', b + '.com'];
       for (var a = 0; a < cands.length; a++) {
         for (var j = 0; j < list.length; j++) {
-          if (list[j].name.toLowerCase().split('/').pop() === cands[a]) return c;
+          if (list[j].name.toLowerCase().split('/').pop() === cands[a]) return list[j].name.replace(/\//g, '\\');
         }
       }
       return '';
@@ -473,21 +488,40 @@
       } else if (rootComs.length === 1) start = rootComs[0];
     }
 
-    /* DOSBOX.BAT — the core runs this instead of its start menu, and having it
-       as the first entry is what keeps a packed game from landing on Z:\> */
-    var hasBat = list.some(function (f) { return f.name.toLowerCase() === 'dosbox.bat'; });
+    /* DOSBOX.CONF — the content file of the archive, and the first entry.
+       With a .bat here the core mounts the archive through its own game-drive
+       path; that path aborts the wasm core on protected-mode games (DOS/4GW),
+       which is why a .conf that mounts the archive as a plain drive and runs
+       the game from [autoexec] is used instead. v1.23 keeps the .bat only as
+       the one-shot fallback (mode 'bat') for a core that refuses the conf. */
+    var want = mode === 'bat' ? 'dosbox.bat' : 'dosbox.conf';
+    var idx = -1;
+    for (i = 0; i < list.length; i++) {
+      if (list[i].name.indexOf('/') < 0 && list[i].name.toLowerCase() === want) { idx = i; break; }
+    }
     var files = list;
-    if (!hasBat && start) {
-      var bat = '@echo off\r\ncd \\\r\n' + start + '\r\n';
-      files = [{ name: 'DOSBOX.BAT', data: new TextEncoder().encode(bat) }].concat(list);
-      changed = true;
+
+    if (start) {
+      var body, conf = want === 'dosbox.conf';
+      body = conf
+        ? '[autoexec]\r\n@echo off\r\nmount c /\r\nc:\r\ncd \\\r\ncls\r\n' + start + '\r\n'
+        : '@echo off\r\ncd \\\r\n' + start + '\r\n';
+      var bytes = new TextEncoder().encode(body);
+      if (idx >= 0) {
+        var same = latin1Str(list[idx].data) === body;
+        if (idx > 0) { files = [list.splice(idx, 1)[0]].concat(list); }
+        if (!same) { files[0].data = bytes; changed = true; }
+        if (idx > 0) changed = true;
+      } else {
+        files = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: bytes }].concat(list);
+        changed = true;
+      }
       notes.push('시작 파일 ' + start);
     } else {
-      var idx = -1;
-      for (i = 0; i < list.length; i++) if (list[i].name.toLowerCase() === 'dosbox.bat') { idx = i; break; }
+      for (i = 0; i < list.length; i++) if (list[i].name.toLowerCase() === want) { idx = i; break; }
       if (idx > 0) {
-        var moved = list.splice(idx, 1)[0];
-        files = [moved].concat(list);
+        var mv = list.splice(idx, 1)[0];
+        files = [mv].concat(list);
         changed = true;
       }
     }
@@ -496,14 +530,14 @@
     return { files: files, changed: changed, note: notes.join(' · ') };
   }
 
-  function prepDos(rom) {
+  function prepDos(rom, mode) {
     if (!rom || rom.sys !== 'dos') return Promise.resolve(rom);
     if (!/\.(zip|dosz)$/i.test(rom.name || '')) return Promise.resolve(rom);
     if (!HAS_DECOMP) return Promise.resolve(rom);
     if ((rom.size || 0) > 300 * 1024 * 1024) return Promise.resolve(rom);
     bootStep('도스 롬 살피는 중…');
     return rom.blob.arrayBuffer().then(readZip).then(function (entries) {
-      var res = normalizeDos(entries);
+      var res = normalizeDos(entries, mode);
       if (!res.changed || !res.files.length) return rom;
       var blob = buildZip(res.files);
       var f = new File([blob], rom.name, { type: 'application/zip' });
@@ -524,12 +558,17 @@
     });
   }
 
-  function launch(rom) {
+  function launch(rom, alt) {
     if (!rom) return;
     closeQuick(true);
     var sy = sysOf(rom.sys);
     st.rom = rom; st.sys = sy.id;
     st.running = false; st.started = false; st.paused = false;
+    /* the rom as the user gave it stays here: a retry must start from it again,
+       not from the archive this page already rewrote */
+    st.src = (alt && st.src) ? st.src : { sys: rom.sys, name: rom.name, blob: rom.blob, size: rom.size };
+    st.dosMode = alt ? 'bat' : 'conf';
+    st.altTried = !!alt;
     id('pt-sys').value = sy.id;
     id('pt-idle').hidden = true;
     id('pt-stage').hidden = false;
@@ -544,13 +583,13 @@
     var fileName = rom.name || 'game';
 
     bootStep(window.crossOriginIsolated ? '에뮬레이터 코어 로딩 중… (스레드 사용 가능)' : '에뮬레이터 코어 로딩 중…');
-    prepDos(rom).then(function (ready) {
+    prepDos(st.src, st.dosMode).then(function (ready) {
       if (seq !== st.launchSeq) return;
-      startEmu(ready, fileName, sy);
+      startEmu(ready, fileName, sy, seq);
     });
   }
 
-  function startEmu(rom, fileName, sy) {
+  function startEmu(rom, fileName, sy, seq) {
     st.rom = rom;
     st.running = true;
 
@@ -578,9 +617,37 @@
 
     loadScript(CDN + 'loader.js').then(function () {
       watchCanvas(0);
+      watchEmuError(seq);
     }).catch(function (e) {
       bootFail('에뮬레이터를 불러오지 못했습니다', (e && e.message) || '네트워크를 확인해 주세요');
     });
+  }
+
+  /* the core writes its own failure into .ejs_error_text and leaves the page
+     as it is — without this the spinner under the television keeps turning
+     forever and never says why (v1.23) */
+  function watchEmuError(seq) {
+    if (seq !== st.launchSeq || st.started || !st.running) return;
+    var el = document.querySelector('#pt-game .ejs_error_text');
+    var txt = el ? String(el.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    if (txt) { onEmuError(txt); return; }
+    setTimeout(function () { watchEmuError(seq); }, 350);
+  }
+
+  function onEmuError(txt) {
+    if (st.started) return;
+    clearTimeout(st.bootTimer);
+    var dos = st.rom && st.rom.sys === 'dos';
+    if (dos && !st.altTried && st.src) {
+      /* DOSBox Pure gave up on the archive as it was opened; try the other way
+         of starting it once before telling the player it failed */
+      osd('이 방식으로는 실행되지 않아 한 번 더 시도합니다…', true);
+      setTimeout(function () { launch(st.src, true); }, 150);
+      return;
+    }
+    st.running = false;
+    bootFail('이 게임을 실행하지 못했습니다',
+      '에뮬레이터가 게임을 시작하지 못했습니다 (' + txt + '). 다른 zip으로 시도해 보시고, 계속되면 알려 주세요.');
   }
 
   function watchCanvas(n) {
@@ -625,6 +692,7 @@
   function eject() {
     st.launchSeq += 1;
     st.running = false; st.started = false;
+    st.src = null; st.altTried = false;
     clearTimeout(st.bootTimer);
     bootHide(); closeQuick(true);
     try { if (st.emu && st.emu.destroy) st.emu.destroy(); } catch (e) {}
@@ -820,7 +888,7 @@
     });
     id('pt-full').addEventListener('click', function (e) { e.stopPropagation(); toggleFull(); });
     id('pt-exit').addEventListener('click', function (e) { e.stopPropagation(); toggleFull(); });
-    id('pt-retry').addEventListener('click', function (e) { e.stopPropagation(); if (st.rom) launch(st.rom); });
+    id('pt-retry').addEventListener('click', function (e) { e.stopPropagation(); if (st.src) launch(st.src); else if (st.rom) launch(st.rom); });
     id('pt-boot-x').addEventListener('click', function (e) { e.stopPropagation(); bootHide(); });
     id('pt-lib').addEventListener('click', function (e) {
       var b = e.target.closest('[data-lib]');
@@ -919,7 +987,7 @@
     launch: launch,
     eject: eject,
     layout: layout,
-    normalize: function (entries) { return normalizeDos(entries); },
+    normalize: function (entries, mode) { return normalizeDos(entries, mode); },
     readZip: readZip
   };
 })();
