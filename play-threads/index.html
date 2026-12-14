@@ -11,8 +11,8 @@
   <link rel="stylesheet" href="../room-assets-v027.css">
   <link rel="stylesheet" href="../room-v029.css">
   <link rel="stylesheet" href="../room-portrait-v086.css">
-  <link rel="stylesheet" href="../crt-play-v125.css?v=128">
-  <link rel="stylesheet" href="player.css?v=128">
+  <link rel="stylesheet" href="../crt-play-v125.css?v=129">
+  <link rel="stylesheet" href="player.css?v=129">
   <script>window.coi = { quiet: true };</script>
   <script src="coi-serviceworker.js"></script>
 </head>
@@ -20,6 +20,7 @@
 
 <main class="crt-display pa9-fs pa9-play pt-screen" id="pt-screen">
   <div class="pa9" id="pt">
+    <div class="pa9-shroud" aria-hidden="true"></div>
     <div class="pa9-main" id="pt-main">
       <div class="pa9-tv" id="pt-tv">
         <div class="pa9-tube" id="pt-tube" aria-hidden="true"></div>
@@ -87,6 +88,7 @@
       <div class="pa9-ctrls" id="pt-ctrls">
         <button type="button" class="pa9-tb" id="pt-pick">롬 넣기</button>
         <button type="button" class="pa9-tb" id="pt-menu" hidden>메뉴</button>
+        <button type="button" class="pa9-tb" id="pt-kb2" hidden>⌨ 키</button>
         <button type="button" class="pa9-tb" id="pt-full">전체화면</button>
         <button type="button" class="pa9-tb" id="pt-exit" hidden>나가기</button>
         <a class="pa9-tb" id="pt-home" href="../index.html#home">← 홈</a>
@@ -102,6 +104,6 @@
 </main>
 
 <input type="file" id="pt-file" hidden multiple>
-<script src="../pa-fps-v125.js?v=126" defer></script><script src="../pa-pad-v125.js?v=126" defer></script><script src="player.js?v=128" defer></script>
+<script src="../pa-fps-v125.js?v=126" defer></script><script src="../pa-pad-v125.js?v=126" defer></script><script src="player.js?v=129" defer></script>
 </body>
 </html>

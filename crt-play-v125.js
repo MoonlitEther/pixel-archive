@@ -278,6 +278,7 @@
 
   function markup() {
     return '' +
+    '<div class="pa9-shroud" aria-hidden="true"></div>' +
     '<div class="pa9-main">' +
       '<div class="pa9-tv" id="pa9-tv">' +
           '<div class="pa9-tube" id="pa9-tube" aria-hidden="true"></div>' +
@@ -1415,6 +1416,55 @@
     return /^url\(/i.test(bg) ? bg : '';
   }
 
+  /* v1.29 — landscape, touch screen: the handheld geometry.
+     The glass is fitted to the centre column FIRST and the two grips are made
+     out of exactly the pixels that are left, so a controller can never be drawn
+     over the tube. Returns null whenever the old (portrait / desktop) layout has
+     to run, which is every case but a phone held sideways with a game running. */
+  var LAP_Q = '(orientation: landscape) and (pointer: coarse)';
+  function lapOn() {
+    try { return window.matchMedia(LAP_Q).matches; } catch (e) { return false; }
+  }
+  function lapActive() {
+    if (!lapOn()) return false;
+    var s = id('screen');
+    if (!s || !s.classList.contains('pa9-play')) return false;
+    var pad = id('pa9-pad');
+    if (pad && pad.hasAttribute('hidden')) return false;
+    return true;
+  }
+  function lapGeom(sr, P) {
+    var W = sr.width, H = sr.height;
+    if (!W || !H) return null;
+    var caspect = (P.scr[2] * P.w) / (P.scr[3] * P.h);   /* the tube's own shape */
+    var t = Math.round(Math.max(22, Math.min(34, H * 0.085)));   /* tools band   */
+    var b = Math.round(Math.max(22, Math.min(32, H * 0.075)));   /* SELECT/START */
+    var side0 = Math.round(Math.min(196, Math.max(96, W * 0.19)));
+    var ch = H - t - b;
+    var gw = Math.min(W - 2 * side0 - 12, (ch - 12) * caspect);
+    if (!(gw > 200)) return null;
+    var gh = gw / caspect;
+    var side = (W - gw) / 2;
+    if (side < 84) return null;
+    return { gx: side, gy: t + (ch - gh) / 2, gw: gw, gh: gh, l: side, r: side, t: t, b: b };
+  }
+  function lapVars(wrap, L) {
+    if (!wrap) return;
+    if (!L) {
+      wrap.style.removeProperty('--lap-l');
+      wrap.style.removeProperty('--lap-r');
+      wrap.style.removeProperty('--lap-t');
+      wrap.style.removeProperty('--lap-b');
+      wrap.removeAttribute('data-lap');
+      return;
+    }
+    wrap.style.setProperty('--lap-l', L.l.toFixed(1) + 'px');
+    wrap.style.setProperty('--lap-r', L.r.toFixed(1) + 'px');
+    wrap.style.setProperty('--lap-t', L.t.toFixed(1) + 'px');
+    wrap.style.setProperty('--lap-b', L.b.toFixed(1) + 'px');
+    wrap.setAttribute('data-lap', '1');
+  }
+
   function fsLayoutLater() { requestAnimationFrame(function () { fsLayout(); }); }
   function fsLayout() {
     var wrap = id('pa9'), s = id('screen'), box = id('pa9-box');
@@ -1430,6 +1480,7 @@
       box.style.clipPath = box.style.webkitClipPath = '';
       wrap.style.removeProperty('--pa9-rx');
       wrap.style.removeProperty('--pa9-ry');
+      lapVars(wrap, null);
       var st = id('pa9-stage');
       if (st) { st.style.clipPath = st.style.webkitClipPath = ''; }
       for (q = 0; q < plate.length; q++) {
@@ -1465,6 +1516,18 @@
        or above the stage top — the wall above is cropped, the glass stays whole. */
     var yTop = oy - P.body[1] * ih;
     if (y0 > yTop) y0 = yTop;
+    /* v1.29 — a phone held sideways gets the handheld: the glass is fitted to the
+       centre column first (fit-the-glass, not fit-the-set), then the room
+       photograph is blown up around it so the real bezel still frames the
+       picture, and whatever is left on each side becomes a grip. */
+    var L = lapActive() ? lapGeom(sr, P) : null;
+    lapVars(wrap, L);
+    if (L) {
+      var k2 = L.gw / (P.scr[2] * P.w);
+      iw = P.w * k2; ih = P.h * k2;
+      x0 = L.gx - P.scr[0] * iw;
+      y0 = L.gy - P.scr[1] * ih;
+    }
     var url = roomPhotoUrl(s);
     if (url) s.style.backgroundImage = url;
     s.style.backgroundColor = '#06080b';

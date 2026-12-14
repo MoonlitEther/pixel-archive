@@ -33,6 +33,9 @@
   letter-spacing: .2px;
 }
 .pa9[hidden] { display: none !important; }
+/* v1.29 — the plate that hides the (now oversized) room photograph in the
+   landscape handheld; the layout script leaves it off everywhere else. */
+.pa9-shroud { display: none; }
 
 /* ---------- top region: the picture ---------- */
 .pa9-main {
@@ -1027,86 +1030,6 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   .crt-display.pa9-faux .pa9-main { flex: 1 1 100%; }
 }
 
-/* landscape + touch: the picture stays clear, the controls ride in its corners */
-@media (orientation: landscape) and (pointer: coarse) {
-  .crt-display.pa9-fs.pa9-play .pa9-pad,
-  .crt-display.pa9-faux.pa9-play .pa9-pad {
-    display: flex !important;
-    position: absolute;
-    inset: 0;
-    flex: none;
-    padding: 0;
-    gap: 0;
-    background: none;
-    border: 0;
-    pointer-events: none;
-    justify-content: flex-start;
-    z-index: 18;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-pad-head,
-  .crt-display.pa9-faux.pa9-play .pa9-pad-head {
-    position: absolute;
-    top: 4px;
-    left: 50%;
-    transform: translateX(-50%);
-    gap: 4px;
-    pointer-events: auto;
-    z-index: 2;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-pad-head .pa9-sh,
-  .crt-display.pa9-faux.pa9-play .pa9-pad-head .pa9-sh {
-    min-height: 26px;
-    min-width: 42px;
-    padding: 3px 6px;
-    font-size: 7.5px;
-    background: #0d151bd0;
-    border-color: #566a78aa;
-    box-shadow: 0 3px 10px #0008;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-pad-body,
-  .crt-display.pa9-faux.pa9-play .pa9-pad-body {
-    position: absolute;
-    inset: 0;
-    display: block;
-    pointer-events: none;
-    padding: 0;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-side,
-  .crt-display.pa9-faux.pa9-play .pa9-side {
-    position: absolute;
-    bottom: 10px;
-    flex-direction: row;
-    align-items: flex-end;
-    gap: 14px;
-    pointer-events: none;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-side.l,
-  .crt-display.pa9-faux.pa9-play .pa9-side.l { left: 10px; }
-  .crt-display.pa9-fs.pa9-play .pa9-side.r,
-  .crt-display.pa9-faux.pa9-play .pa9-side.r { right: 10px; flex-direction: row-reverse; }
-  .crt-display.pa9-fs.pa9-play .pa9-side .pa9-st,
-  .crt-display.pa9-faux.pa9-play .pa9-side .pa9-st { margin: 0; }
-  .crt-display.pa9-fs.pa9-play .pa9-dp,
-  .crt-display.pa9-faux.pa9-play .pa9-dp {
-    width: min(24vw, 34vh, 132px);
-    pointer-events: auto;
-    opacity: .8;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-face,
-  .crt-display.pa9-faux.pa9-play .pa9-face {
-    width: min(24vw, 34vh, 136px);
-    pointer-events: auto;
-    opacity: .8;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-st,
-  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-st {
-    width: min(17vw, 24vh, 82px);
-    pointer-events: auto;
-    opacity: .78;
-  }
-  .crt-display.pa9-fs.pa9-play .pa9-st-tag,
-  .crt-display.pa9-faux.pa9-play .pa9-st-tag { display: none; }
-}
 body.pa9-lock { overflow: hidden !important; }
 
 @media (max-width: 700px) {
@@ -1227,3 +1150,191 @@ body.pa9-lock { overflow: hidden !important; }
 }
 .pa9-q-note b { color: #ffe2ad; }
 .pa9-q-note[hidden] { display: none !important; }
+
+/* ==========================================================================
+   v1.29 — landscape on a touch screen: the handheld.
+   The phone is held sideways, so the set sits in the middle and one grip takes
+   each side: D-pad + left stick + L/L2 on the left, A/B/X/Y + right stick +
+   R/R2 on the right, and the small buttons in the two bands — the page's own
+   tools (나가기 · 전체화면 · ⌨ 키) above, SELECT / START / 메뉴 below.
+   The layout script (crt-play-v125.js, play-threads/player.js) fits the GLASS
+   first and then writes what is left as --lap-l / --lap-r / --lap-t / --lap-b,
+   so the grips and the bands are built out of exactly the pixels the tube does
+   not use: no pad pixel can land on the picture, at any phone aspect.
+   ========================================================================== */
+@media (orientation: landscape) and (pointer: coarse) {
+  .crt-display.pa9-fs.pa9-play .pa9-pad,
+  .crt-display.pa9-faux.pa9-play .pa9-pad {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    flex: none;
+    padding: 0;
+    gap: 0;
+    background: none;
+    border: 0;
+    pointer-events: none;
+    z-index: 18;
+  }
+
+  /* ---------- the two bands (above and below the glass) ---------- */
+  .crt-display.pa9-fs.pa9-play .pa9-pad-head,
+  .crt-display.pa9-faux.pa9-play .pa9-pad-head {
+    position: absolute;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-head-grp,
+  .crt-display.pa9-faux.pa9-play .pa9-head-grp {
+    position: absolute;
+    top: 0;
+    height: calc(var(--lap-t, 30px) - 2px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    pointer-events: auto;
+    z-index: 3;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-head-grp.l,
+  .crt-display.pa9-faux.pa9-play .pa9-head-grp.l { left: 0; width: calc(var(--lap-l, 140px) - 3px); }
+  .crt-display.pa9-fs.pa9-play .pa9-head-grp.r,
+  .crt-display.pa9-faux.pa9-play .pa9-head-grp.r { right: 0; width: calc(var(--lap-r, 140px) - 3px); }
+  .crt-display.pa9-fs.pa9-play .pa9-pad-mid,
+  .crt-display.pa9-faux.pa9-play .pa9-pad-mid {
+    position: absolute;
+    bottom: 0;
+    height: calc(var(--lap-b, 28px) - 1px);
+    left: var(--lap-l, 140px);
+    right: var(--lap-r, 140px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    pointer-events: auto;
+    z-index: 3;
+    /* the band under the tube: the photograph's lower bezel is a pale grey there,
+       so the strip is covered — the buttons sit on the same plastic as the grips */
+    background: linear-gradient(180deg, #060b09cc 0%, #050a08f7 34%, #040706 100%);
+    border-top: 1px solid #2c4736b0;
+  }
+
+  /* ---------- the two grips ---------- */
+  .crt-display.pa9-fs.pa9-play .pa9-pad-body,
+  .crt-display.pa9-faux.pa9-play .pa9-pad-body {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+    pointer-events: none;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-side,
+  .crt-display.pa9-faux.pa9-play .pa9-side {
+    box-sizing: border-box;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    /* the panel starts at the very top edge (it carries the shoulder buttons and
+       hides the room away from the picture) but the D-pad begins under the band */
+    padding: calc(var(--lap-t, 30px) + 6px) 0 10px;
+    pointer-events: none;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-side.l,
+  .crt-display.pa9-faux.pa9-play .pa9-side.l {
+    left: 0;
+    width: calc(var(--lap-l, 140px) - 3px);
+    border-right: 1px solid #33513dbb;
+    background: radial-gradient(120% 62% at 0% 48%, #0e1c13f2 0%, #07100bfa 58%, #040907 100%);
+    box-shadow: inset -12px 0 26px #010403e0;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-side.r,
+  .crt-display.pa9-faux.pa9-play .pa9-side.r {
+    right: 0;
+    width: calc(var(--lap-r, 140px) - 3px);
+    border-left: 1px solid #33513dbb;
+    background: radial-gradient(120% 62% at 100% 48%, #0e1c13f2 0%, #07100bfa 58%, #040907 100%);
+    box-shadow: inset 12px 0 26px #010403e0;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-side .pa9-dp,
+  .crt-display.pa9-faux.pa9-play .pa9-side .pa9-dp {
+    width: min(calc(var(--lap-l, 140px) - 14px), 38vh);
+    pointer-events: auto;
+    opacity: 1;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-side .pa9-face,
+  .crt-display.pa9-faux.pa9-play .pa9-side .pa9-face {
+    width: min(calc(var(--lap-r, 140px) - 16px), 40vh);
+    pointer-events: auto;
+    opacity: 1;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-st,
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-st {
+    width: min(calc(var(--lap-l, 140px) * 0.56), 26vh);
+    margin: 0;
+    pointer-events: auto;
+    opacity: 1;
+  }
+  /* the set is blown up around the glass to make the picture big, so at this
+     scale its photograph can no longer read as a bezel. A shroud takes its place:
+     one dark plate behind the television (the tube, the picture and the menus all
+     stay above it), so the room falls away into the device's own body and the
+     tube is the only bright thing on screen. */
+  .crt-display.pa9-fs.pa9-play .pa9-shroud,
+  .crt-display.pa9-faux.pa9-play .pa9-shroud {
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(120% 88% at 50% 46%, #0a1613 0%, #050d0a 52%, #020504 100%);
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-main,
+  .crt-display.pa9-faux.pa9-play .pa9-main { position: relative; z-index: 1; }
+  .crt-display.pa9-fs.pa9-play .pa9-tube,
+  .crt-display.pa9-faux.pa9-play .pa9-tube {
+    box-shadow: inset 0 0 70px #000, inset 0 0 6px #000, 0 0 0 3px #0a1110, 0 0 0 5px #1b2622;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-st-tag,
+  .crt-display.pa9-faux.pa9-play .pa9-st-tag { display: none; }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-sh,
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-sh {
+    min-height: 26px;
+    min-width: min(44px, calc(var(--lap-l, 140px) * 0.27));
+    padding: 2px 6px;
+    font-size: 7.5px;
+  }
+  .crt-display.pa9-fs.pa9-play .pa9-pad .pa9-sh.menu,
+  .crt-display.pa9-faux.pa9-play .pa9-pad .pa9-sh.menu { min-width: min(54px, calc(var(--lap-l, 140px) * 0.34)); }
+
+  /* ---------- the page's tools ride the top band, centred over the set ---------- */
+  .crt-display.pa9-fs .pa9-ctrls,
+  .crt-display.pa9-faux .pa9-ctrls {
+    top: 0;
+    bottom: auto;
+    left: var(--lap-l, 140px);
+    right: var(--lap-r, 140px);
+    transform: none;
+    height: calc(var(--lap-t, 30px) - 2px);
+    max-width: none;
+    padding: 0;
+    gap: 4px;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .crt-display.pa9-fs .pa9-ctrls .pa9-tb,
+  .crt-display.pa9-faux .pa9-ctrls .pa9-tb { min-height: 22px; padding: 3px 7px; font-size: 9px; }
+
+  /* the round ⌨ chip lives inside the glass, so in this layout the same tool
+     rides the top band instead (player.js adds it as #pt-kb2) */
+  .crt-display.pa9-fs.pa9-play .pt-kbbtn,
+  .crt-display.pa9-faux.pa9-play .pt-kbbtn { display: none !important; }
+}

@@ -69,6 +69,54 @@
   };
   var TALL_Q = '(orientation: portrait) and (max-width: 900px)';
 
+  /* v1.29 — landscape, touch screen: the handheld geometry, the same numbers
+     crt-play-v125.js uses on the home page. The glass is fitted to the centre
+     column first and the two grips are made out of exactly the pixels that are
+     left, so no controller can ever be drawn over the tube. */
+  var LAP_Q = '(orientation: landscape) and (pointer: coarse)';
+  function lapOn() {
+    try { return window.matchMedia(LAP_Q).matches; } catch (e) { return false; }
+  }
+  function lapActive() {
+    if (!lapOn()) return false;
+    var s = id('pt-screen');
+    if (!s || !s.classList.contains('pa9-play')) return false;
+    var pad = id('pt-pad');
+    if (pad && pad.hasAttribute('hidden')) return false;
+    return true;
+  }
+  function lapGeom(sr, P) {
+    var W = sr.width, H = sr.height;
+    if (!W || !H) return null;
+    var caspect = (P.scr[2] * P.w) / (P.scr[3] * P.h);
+    var t = Math.round(Math.max(22, Math.min(34, H * 0.085)));
+    var b = Math.round(Math.max(22, Math.min(32, H * 0.075)));
+    var side0 = Math.round(Math.min(196, Math.max(96, W * 0.19)));
+    var ch = H - t - b;
+    var gw = Math.min(W - 2 * side0 - 12, (ch - 12) * caspect);
+    if (!(gw > 200)) return null;
+    var gh = gw / caspect;
+    var side = (W - gw) / 2;
+    if (side < 84) return null;
+    return { gx: side, gy: t + (ch - gh) / 2, gw: gw, gh: gh, l: side, r: side, t: t, b: b };
+  }
+  function lapVars(wrap, L) {
+    if (!wrap) return;
+    if (!L) {
+      wrap.style.removeProperty('--lap-l');
+      wrap.style.removeProperty('--lap-r');
+      wrap.style.removeProperty('--lap-t');
+      wrap.style.removeProperty('--lap-b');
+      wrap.removeAttribute('data-lap');
+      return;
+    }
+    wrap.style.setProperty('--lap-l', L.l.toFixed(1) + 'px');
+    wrap.style.setProperty('--lap-r', L.r.toFixed(1) + 'px');
+    wrap.style.setProperty('--lap-t', L.t.toFixed(1) + 'px');
+    wrap.style.setProperty('--lap-b', L.b.toFixed(1) + 'px');
+    wrap.setAttribute('data-lap', '1');
+  }
+
   var st = {
     sys: 'dos', rom: null, running: false, started: false, bootTimer: 0, osdTimer: 0,
     emu: null, db: null, paused: false, lib: [], padHidden: false, launchSeq: 0,
@@ -205,6 +253,17 @@
        or above the stage top — the wall above is cropped, the glass stays whole. */
     var yTop = oy - P.body[1] * ih;
     if (y0 > yTop) y0 = yTop;
+    /* v1.29 — held sideways, the set sits between two grips: fit the glass to the
+       centre column first, blow the room photograph up around it, and let what is
+       left on each side become the controller. */
+    var L = lapActive() ? lapGeom(sr, P) : null;
+    lapVars(id('pt'), L);
+    if (L) {
+      var k2 = L.gw / (P.scr[2] * P.w);
+      iw = P.w * k2; ih = P.h * k2;
+      x0 = L.gx - P.scr[0] * iw;
+      y0 = L.gy - P.scr[1] * ih;
+    }
     var url = photoUrl(tall);
     if (url) screen.style.backgroundImage = url;
     screen.style.backgroundColor = '#06080b';
@@ -304,6 +363,138 @@
     var c = 0xFFFFFFFF;
     for (var i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
     return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /* ---------------- v1.29 — the big archive is unpacked here, not in a worker ----------
+     EmulatorJS sends every game archive to a Web Worker to unzip it: the whole
+     file is structured-cloned into the worker first, then every entry is posted
+     back. That clone is one more copy of the file the page has to hold while the
+     heap is already full, and past a few hundred megabytes the browser refuses it
+     (“Data cannot be cloned, out of memory”) — which is what a 700MB DOS pack did
+     while the screen still said 롬 불러오는 중 (measured on a 470MB pack: 953MB
+     above an idle page, then that postMessage never returns). Past UNZIP_LOCAL a
+     zip is unpacked in this thread instead: a stored entry is a view of the bytes
+     already read, a deflated one is inflated one at a time, and the core sees
+     exactly the same files it did before. */
+  var UNZIP_LOCAL = 64 * 1024 * 1024;
+
+  function unzipInPage(u8, fileCb, textCb) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    var eocd = -1, i;
+    for (i = u8.length - 22; i >= 0 && i >= u8.length - 66000; i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) return Promise.reject(new Error('ZIP 형식이 아닙니다'));
+    var count = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true);
+    var out = {}, jobs = [], k;
+    for (k = 0; k < count; k++) {
+      if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) break;
+      var flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
+      var csize = dv.getUint32(p + 20, true);
+      var nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+      var lho = dv.getUint32(p + 42, true);
+      var name = decodeName(u8.subarray(p + 46, p + 46 + nl), !!(flags & 0x0800));
+      p += 46 + nl + el + cl;
+      jobs.push(makeJob(name, method, csize, lho));
+    }
+    function makeJob(name, method, csize, lho) {
+      return function () {
+        if (name.slice(-1) === '/') { out[name] = new Uint8Array(0); return Promise.resolve(); }
+        if (lho + 30 > u8.length || dv.getUint32(lho, true) !== 0x04034b50) return Promise.resolve();
+        var start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+        if (start + csize > u8.length) return Promise.resolve();
+        var raw = u8.subarray(start, start + csize);
+        if (!method) { out[name] = raw; if (fileCb) fileCb(name, raw); return Promise.resolve(); }
+        if (method !== 8) return Promise.resolve();
+        return inflateRaw(raw).then(function (bytes) {
+          out[name] = bytes; if (fileCb) fileCb(name, bytes);
+        }).catch(function () {});
+      };
+    }
+    var done = 0;
+    return jobs.reduce(function (pr, job) {
+      return pr.then(job).then(function () {
+        done += 1;
+        if (textCb && jobs.length > 8 && !(done % 8)) textCb(' ' + Math.round(100 * done / jobs.length) + '%');
+      });
+    }, Promise.resolve()).then(function () { return out; });
+  }
+
+  /* checkCompression builds `new EJS_COMPRESSION(ejs)` and calls decompress(); the
+     wrapper answers a big zip itself and leaves everything else — cores, assets,
+     small roms — to the class the runtime shipped. */
+  function unzipBigInPage(limit, tries) {
+    var Real = window.EJS_COMPRESSION;
+    if (!Real) {
+      if ((tries || 0) < 20) setTimeout(function () { unzipBigInPage(limit, (tries || 0) + 1); }, 250);
+      return false;
+    }
+    if (Real.__paLocal) return true;
+    function Patched(ejs) { this._real = new Real(ejs); }
+    Patched.prototype.isCompressed = function (b) { return this._real.isCompressed(b); };
+    Patched.prototype.decompress = function (data, textCb, fileCb) {
+      var kind = null;
+      try { kind = this._real.isCompressed(data.subarray ? data.subarray(0, 10) : data.slice(0, 10)); } catch (e) { kind = null; }
+      if (!kind || !data || !data.length || data.length <= limit) return this._real.decompress(data, textCb, fileCb);
+      var self = this;
+      return unzipInPage(data, fileCb, textCb).catch(function () { return self._real.decompress(data, textCb, fileCb); });
+    };
+    Patched.__paLocal = true;
+    window.EJS_COMPRESSION = Patched;
+    return true;
+  }
+
+  /* v1.29 — a CRC taken in 8MB pieces, so a 700MB file never has to sit in the
+     page's heap just to be packed: one slice is read at a time and thrown away. */
+  var PACK_CHUNK = 8 * 1024 * 1024;
+  function crcBlob(blob) {
+    var c = 0xFFFFFFFF, pos = 0;
+    function step() {
+      if (pos >= blob.size) return Promise.resolve((c ^ 0xFFFFFFFF) >>> 0);
+      var end = Math.min(pos + PACK_CHUNK, blob.size);
+      return blob.slice(pos, end).arrayBuffer().then(function (buf) {
+        var u8 = new Uint8Array(buf);
+        for (var i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+        pos = end;
+        return step();
+      });
+    }
+    return step();
+  }
+
+  /* the same zip buildZip() writes, but each entry's bytes stay where they are:
+     the part handed to the Blob is a slice of the original file */
+  function buildZipBlobs(items) {
+    var parts = [], central = [], offset = 0, enc = new TextEncoder();
+    return items.reduce(function (p, it) {
+      return p.then(function () {
+        var size = it.blob.size;
+        return (it.crc != null ? Promise.resolve(it.crc) : crcBlob(it.blob)).then(function (crc) {
+          var nm = enc.encode(it.name);
+          var lh = new DataView(new ArrayBuffer(30));
+          lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+          lh.setUint16(8, 0, true); lh.setUint16(10, 0, true); lh.setUint16(12, 0, true);
+          lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true);
+          lh.setUint16(26, nm.length, true); lh.setUint16(28, 0, true);
+          parts.push(new Uint8Array(lh.buffer), nm, it.blob);
+          var cd = new DataView(new ArrayBuffer(46));
+          cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true);
+          cd.setUint16(8, 0x0800, true); cd.setUint16(10, 0, true);
+          cd.setUint32(16, crc, true); cd.setUint32(20, size, true); cd.setUint32(24, size, true);
+          cd.setUint16(28, nm.length, true);
+          cd.setUint32(42, offset, true);
+          central.push(new Uint8Array(cd.buffer), nm);
+          offset += 30 + nm.length + size;
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      var cdSize = central.reduce(function (a, x) { return a + x.length; }, 0);
+      var eocd = new DataView(new ArrayBuffer(22));
+      eocd.setUint32(0, 0x06054b50, true);
+      eocd.setUint16(8, items.length, true); eocd.setUint16(10, items.length, true);
+      eocd.setUint32(12, cdSize, true); eocd.setUint32(16, offset, true);
+      return new Blob(parts.concat(central, [new Uint8Array(eocd.buffer)]), { type: 'application/zip' });
+    });
   }
 
   function latin1Str(u8) {
@@ -406,6 +597,15 @@
 
   /* multi-file picks: bundle into one zip the core can open */
   function zipFiles(files, name) {
+    var total = 0;
+    files.forEach(function (f) { total += f.size || 0; });
+    /* a whole DOS folder dropped at once (exe + data + CD image): past 64MB the
+       bundle is built from the files themselves instead of from one array per
+       file, which used to hold every byte of the pick in the heap at once */
+    if (total > LARGE_ZIP) {
+      return buildZipBlobs(files.map(function (f) { return { name: f.name, blob: f }; }))
+        .then(function (blob) { return new File([blob], name, { type: 'application/zip' }); });
+    }
     return Promise.all(files.map(function (f) {
       return f.arrayBuffer().then(function (b) { return { name: f.name, data: new Uint8Array(b) }; });
     })).then(function (entries) {
@@ -1132,6 +1332,13 @@
     if (!rom || rom.sys !== 'dos') return Promise.resolve(rom);
     if (!HAS_DECOMP) return Promise.resolve(rom);
     if (!rom.blob) return Promise.resolve(rom);
+    /* v1.29 — past 64MB nothing of this file is read into the page: a loose
+       .exe/.com is packed from a Blob slice, and a loose .iso/.bin is handed
+       straight to the core. */
+    if (rom.blob.size > LARGE_ZIP) {
+      if (/\.(exe|com|bat)$/i.test(rom.name || '')) return bigSingleDos(rom, mode);
+      return Promise.resolve(rom);
+    }
     /* anything past 64MB — by compressed size OR by what it holds — is patched
        from the central directory instead of being inflated: a 640MB pack would
        otherwise be dropped back to DOSBox Pure's own Z:\> shell, and a 70MB
@@ -1159,6 +1366,23 @@
       });
     }
     return smallDos(rom, mode);
+  }
+
+  /* v1.29 — one big .exe/.com: the same start-up file smallDos writes, but the
+     program's own bytes are referenced instead of read. */
+  function bigSingleDos(rom, mode) {
+    var full = String(rom.name || 'game');
+    var alias = asciiAlias(full, { n: 0 }).name || 'GAME.EXE';
+    var text = dosConf({ start: { dir: '', base: alias }, cd: null, keep: [] }, mode);
+    return buildZipBlobs([
+      { name: mode === 'bat' ? 'DOSBOX.BAT' : 'DOSBOX.CONF',
+        blob: new Blob([new TextEncoder().encode(text)]) },
+      { name: alias, blob: rom.blob }
+    ]).then(function (blob) {
+      var f = new File([blob], base(full) + '.zip', { type: 'application/zip' });
+      bootStep('큰 도스 롬 정리 · 시작 파일 ' + alias);
+      return { sys: rom.sys, name: rom.name, blob: f, size: f.size };
+    });
   }
 
   function smallDos(rom, mode) {
@@ -1263,6 +1487,7 @@
     }, wait);
 
     loadScript(CDN + 'loader.js').then(function () {
+      unzipBigInPage(UNZIP_LOCAL);
       watchCanvas(0);
       watchEmuError(seq);
     }).catch(function (e) {
@@ -1800,6 +2025,8 @@
   function bindDosTool() {
     var btn = id('pt-kb-btn');
     if (btn) btn.addEventListener('click', function (e) { e.stopPropagation(); toggleKb(); });
+    var btn2 = id('pt-kb2');
+    if (btn2) btn2.addEventListener('click', function (e) { e.stopPropagation(); toggleKb(); });
     var panel = id('pt-kb-panel');
     if (panel) panel.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -1844,6 +2071,14 @@
     if (!wrap) return;
     var on = !!(st.started && isDos());
     wrap.hidden = !on;
+    /* v1.29 — held sideways there is no room for the round chip on the glass:
+       the same tool waits in the top band of the handheld layout instead. */
+    var tb = id('pt-kb2');
+    if (tb) {
+      var lap = false;
+      try { lap = window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches; } catch (e) { lap = false; }
+      tb.hidden = !(on && lap);
+    }
     if (!on) closeKb();
   }
 
