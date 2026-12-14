@@ -81,7 +81,7 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 9px 11px;
+  padding: calc(9px + var(--pa9-ry, 0px) * 0.18) calc(11px + var(--pa9-rx, 0px) * 0.14);
   justify-content: center;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
@@ -202,7 +202,9 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
   position: absolute; inset: 0; z-index: 11;
   display: flex; align-items: center; justify-content: center;
   background: #01040af0;
-  padding: 8px;
+  /* v1.27 — the menu fills the glass, so its header and ✕ must stay clear of the
+     glass corner: the padding follows the corner radius the layout script sets. */
+  padding: calc(8px + var(--pa9-ry, 0px) * 0.22) calc(8px + var(--pa9-rx, 0px) * 0.18);
   overflow: auto;
 }
 .pt-quick[hidden] { display: none !important; }
@@ -298,7 +300,8 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 5px 6px;
+  /* v1.27 — same as the menu: keep the header row inside the glass corner. */
+  padding: calc(5px + var(--pa9-ry, 0px) * 0.22) calc(6px + var(--pa9-rx, 0px) * 0.18);
   background: linear-gradient(#040d09fa, #020a06fa);
   border: 1px solid #2f5a3d;
   border-radius: 4px;

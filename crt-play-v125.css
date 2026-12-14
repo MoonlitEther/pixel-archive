@@ -110,7 +110,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
+  padding: calc(10px + var(--pa9-ry, 0px) * 0.16) calc(12px + var(--pa9-rx, 0px) * 0.14);
   justify-content: center;
   overflow: auto;
   background:
@@ -313,7 +313,9 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 6px 8px;
+  /* v1.27 — the panel fills the glass; keep its header clear of the corner, whose
+     radius the layout script writes as --pa9-rx / --pa9-ry. */
+  padding: calc(6px + var(--pa9-ry, 0px) * 0.22) calc(8px + var(--pa9-rx, 0px) * 0.18);
   background: #030b07d9;
   overflow: auto;
 }
@@ -619,7 +621,10 @@ a.pa9-btn.ps2 { border-color: #4d7f9e; color: #bde8ff; background: linear-gradie
      the picture's clip never shaves the pill on a big screen. */
   left: calc(var(--pa9-rx, 40px) * 0.34 + 3px);
   top: calc(var(--pa9-ry, 40px) * 0.34 + 3px);
-  z-index: 12;
+  /* under the Korean panels (menu 10-12, boot 10, ⌨ chip/panel 9): the badge
+     belongs to the picture, and on the glass corner it sat on top of the menu's
+     own title and the key-mapping header. */
+  z-index: 8;
   display: none;
   align-items: baseline;
   gap: 3px;
