@@ -1425,18 +1425,29 @@
   function lapOn() {
     try { return window.matchMedia(LAP_Q).matches; } catch (e) { return false; }
   }
-  function lapActive() {
-    if (!lapOn()) return false;
+  /* 0 = not this layout, 1 = handheld with two grips, 2 = pad hidden (the tube
+     takes the whole screen: hiding the pad must never make the picture smaller) */
+  function lapMode() {
+    if (!lapOn()) return 0;
     var s = id('screen');
-    if (!s || !s.classList.contains('pa9-play')) return false;
+    if (!s || !s.classList.contains('pa9-play')) return 0;
     var pad = id('pa9-pad');
-    if (pad && pad.hasAttribute('hidden')) return false;
-    return true;
+    return (pad && pad.hasAttribute('hidden')) ? 2 : 1;
   }
-  function lapGeom(sr, P) {
+  function lapGeom(sr, P, mode) {
     var W = sr.width, H = sr.height;
     if (!W || !H) return null;
     var caspect = (P.scr[2] * P.w) / (P.scr[3] * P.h);   /* the tube's own shape */
+    if (mode === 2) {
+      /* the pad is hidden: the tube gets everything but the tools strip at the
+         top, which has to stay above the picture (and clickable) */
+      var tb = Math.round(Math.max(24, Math.min(34, H * 0.085)));
+      var g0 = Math.min(W - 12, (H - tb - 12) * caspect);
+      if (!(g0 > 200)) return null;
+      var g0h = g0 / caspect;
+      return { gx: (W - g0) / 2, gy: tb + (H - tb - g0h) / 2, gw: g0, gh: g0h,
+               l: 0, r: 0, t: tb, b: 0 };
+    }
     var t = Math.round(Math.max(22, Math.min(34, H * 0.085)));   /* tools band   */
     var b = Math.round(Math.max(22, Math.min(32, H * 0.075)));   /* SELECT/START */
     var side0 = Math.round(Math.min(196, Math.max(96, W * 0.19)));
@@ -1520,7 +1531,8 @@
        centre column first (fit-the-glass, not fit-the-set), then the room
        photograph is blown up around it so the real bezel still frames the
        picture, and whatever is left on each side becomes a grip. */
-    var L = lapActive() ? lapGeom(sr, P) : null;
+    var lm = lapMode();
+    var L = lm ? lapGeom(sr, P, lm) : null;
     lapVars(wrap, L);
     if (L) {
       var k2 = L.gw / (P.scr[2] * P.w);
