@@ -466,11 +466,15 @@
       var cueFile = null;
       for (i = 0; i < list.length; i++) if (list[i].name === plan.cd.out) { cueFile = list[i]; break; }
       if (track && cueFile) {
-        var fixed = cuePatch(latin1Str(cueFile.data), track.base);
-        if (fixed.changed) {
-          cueFile.data = latin1Bytes(fixed.text);
-          changed = true;
-          notes.push('cue 트랙 이름 수정 → ' + track.base);
+        var ctext = latin1Str(cueFile.data);
+        var ref = cueRef(ctext);
+        if (!ref || !cueHas(list, ref)) {
+          var fixed = cuePatch(ctext, track.base);
+          if (fixed.changed) {
+            cueFile.data = latin1Bytes(fixed.text);
+            changed = true;
+            notes.push('cue 트랙 이름 수정 → ' + track.base);
+          }
         }
       }
     }
@@ -913,10 +917,13 @@
   function cueTrack(keep, cue) {
     if (!cue) return null;
     var dir = cue.dir || '';
-    function pick(list) {
+    var cb = String(cue.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
+    /* the track a .cue carries is a raw container (.bin/.img/.mdf); a cooked
+       .iso next to it is a different disc, so it only comes last */
+    function pick(list, preferBase) {
       if (!list.length) return null;
-      var cb = String(cue.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
       var best = list[0];
+      if (!preferBase) return best;
       list.forEach(function (e) {
         var eb = String(e.base || '').replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
         var ob = String((e.short || e.out || '').split('/').pop()).replace(/\.[a-z0-9]{1,5}$/i, '').toLowerCase();
@@ -924,11 +931,31 @@
       });
       return best;
     }
-    var same = pick(keep.filter(function (e) {
-      return e !== cue && CUE_TRACK[e.ext] && (e.dir || '') === dir;
-    }));
-    if (same) return same;
-    return pick(keep.filter(function (e) { return e !== cue && CUE_TRACK[e.ext]; }));
+    function inDir(exts) {
+      return keep.filter(function (e) {
+        return e !== cue && exts[e.ext] && (e.dir || '') === dir;
+      });
+    }
+    var raw = pick(inDir({ bin: 1, img: 1, mdf: 1 }), true) || pick(inDir({ iso: 1 }), false);
+    if (raw) return raw;
+    return pick(keep.filter(function (e) { return e !== cue && CUE_TRACK[e.ext]; }), true);
+  }
+
+  /* the track file name a .cue points at, and whether it is really in the archive */
+  function cueRef(text) {
+    var m = /FILE\s+("[^"\r\n]*"|\S+)/i.exec(String(text));
+    if (!m) return '';
+    var r = m[1];
+    return (r.charAt(0) === '"' ? r.slice(1, -1) : r).trim();
+  }
+  function cueHas(keep, ref) {
+    var b = String(ref || '').split(/[\\/]/).pop().toLowerCase();
+    if (!b) return false;
+    return keep.some(function (e) {
+      return String(e.base || '').toLowerCase() === b ||
+             String((e.short || '').split('/').pop()).toLowerCase() === b ||
+             String((e.out || '').split('/').pop()).toLowerCase() === b;
+    });
   }
 
   /* put the real track file's name into the cue's FILE line, keeping every other
@@ -1012,7 +1039,10 @@
           if (!track) return null;
           return readEntryText(blob, plan.cd, 65536).then(function (cp) {
             if (!cp) return null;
-            var fixed = cuePatch(latin1Str(cp), track.base);
+            var ctext = latin1Str(cp);
+            var ref = cueRef(ctext);
+            if (ref && cueHas(plan.keep, ref)) return null;   /* already names a file that is here */
+            var fixed = cuePatch(ctext, track.base);
             if (!fixed.changed) return null;
             plan.notes.push('cue 트랙 이름 수정 → ' + track.base);
             return latin1Bytes(fixed.text);
