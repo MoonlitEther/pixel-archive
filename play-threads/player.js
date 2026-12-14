@@ -442,7 +442,9 @@
     /* which file starts the game — the same depth-aware planner the big
        archives use (v1.25). Up to v1.24 only root-level names were read here
        too, so a game that lives in `GAME/` or `게임/` never started. */
-    var plan = planDos(list, hint);
+    /* the list's names are final here (normalizeDos has already unwrapped one
+       wrapper and renamed), so the planner must not unwrap a second time */
+    var plan = planDos(list, hint, true);
     var want = mode === 'bat' ? 'dosbox.bat' : 'dosbox.conf';
     var idx = -1;
     for (i = 0; i < list.length; i++) {
@@ -688,7 +690,7 @@
   var DOS_DIRNOISE = /(^|\/)(cd|cdrom|music|sound|sfx|movie|video|drivers?|utils?|temp|tmp|save|saves|backup|readme|docs?)$/i;
   var DOS_83 = /^[A-Za-z0-9_$#@!%&'()\-{}\[\]~`+]{1,8}$/;
 
-  function planDos(names, hintText) {
+  function planDos(names, hintText, keepTree) {
     var keep = [], dropped = 0, notes = [];
 
     names.forEach(function (e) {
@@ -707,7 +709,7 @@
     /* wrapper folders: while every file sits under one folder, take it off.
        (《캠퍼스 러브 스토리》 style packs nest up to `게임\캠퍼스\…`) */
     var wraps = 0;
-    while (keep.length && wraps < 4 && !names.truncated) {
+    while (keep.length && wraps < 4 && !names.truncated && !keepTree) {
       var tops = {};
       keep.forEach(function (e) { tops[e.short.split('/')[0]] = 1; });
       var keys = Object.keys(tops);
