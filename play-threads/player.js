@@ -532,15 +532,22 @@
 
   function prepDos(rom, mode) {
     if (!rom || rom.sys !== 'dos') return Promise.resolve(rom);
-    if (!/\.(zip|dosz)$/i.test(rom.name || '')) return Promise.resolve(rom);
     if (!HAS_DECOMP) return Promise.resolve(rom);
     if ((rom.size || 0) > 300 * 1024 * 1024) return Promise.resolve(rom);
+    var single = !/\.(zip|dosz)$/i.test(rom.name || '');
+    if (single && !/\.(exe|com|bat)$/i.test(rom.name || '')) return Promise.resolve(rom);
     bootStep('도스 롬 살피는 중…');
-    return rom.blob.arrayBuffer().then(readZip).then(function (entries) {
+    /* a loose .exe/.com gets the same treatment: it is packed with the same
+       start-up file, so it also boots from a plain drive (v1.23) */
+    var load = single
+      ? rom.blob.arrayBuffer().then(function (b) { return [{ name: rom.name, data: new Uint8Array(b) }]; })
+      : rom.blob.arrayBuffer().then(readZip);
+    return load.then(function (entries) {
       var res = normalizeDos(entries, mode);
       if (!res.changed || !res.files.length) return rom;
       var blob = buildZip(res.files);
-      var f = new File([blob], rom.name, { type: 'application/zip' });
+      var nm = single ? base(rom.name) + '.zip' : rom.name;
+      var f = new File([blob], nm, { type: 'application/zip' });
       bootStep(res.note ? '도스 롬 정리 · ' + res.note : '도스 롬 정리 완료');
       return { sys: rom.sys, name: rom.name, blob: f, size: f.size };
     }).catch(function () { return rom; });
