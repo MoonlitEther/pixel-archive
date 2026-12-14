@@ -811,10 +811,24 @@
     if (!rom || rom.sys !== 'dos') return Promise.resolve(rom);
     if (!HAS_DECOMP) return Promise.resolve(rom);
     if (!rom.blob) return Promise.resolve(rom);
-    /* anything past 64MB is patched from the central directory instead of being
-       inflated: a 640MB pack would otherwise be dropped back to DOSBox Pure's
-       own Z:\> shell (v1.24) */
-    if (rom.blob.size > LARGE_ZIP && /\.(zip|dosz)$/i.test(rom.name || '')) return lightPatch(rom, mode);
+    /* anything past 64MB — by compressed size OR by what it holds — is patched
+       from the central directory instead of being inflated: a 640MB pack would
+       otherwise be dropped back to DOSBox Pure's own Z:\> shell, and a 70MB
+       game compressed into a few KB would be inflated in full (v1.24) */
+    if (/\.(zip|dosz)$/i.test(rom.name || '')) {
+      if (rom.blob.size > LARGE_ZIP) return lightPatch(rom, mode);
+      return readZipIndex(rom.blob).then(function (list) {
+        var total = 0;
+        list.forEach(function (e) { total += e.usize || 0; });
+        if (total > LARGE_ZIP) return lightPatch(rom, mode);
+        return smallDos(rom, mode);
+      }).catch(function () { return smallDos(rom, mode); });
+    }
+    return smallDos(rom, mode);
+  }
+
+  function smallDos(rom, mode) {
+    if (!rom.blob) return Promise.resolve(rom);
     var single = !/\.(zip|dosz)$/i.test(rom.name || '');
     if (single && !/\.(exe|com|bat)$/i.test(rom.name || '')) return Promise.resolve(rom);
     bootStep('도스 롬 살피는 중…');
