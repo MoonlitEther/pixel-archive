@@ -1,4 +1,4 @@
-/* PIXEL ARCHIVE v1.21 — play-threads: the DOS/PSP (thread-core) player.
+/* PIXEL ARCHIVE v1.24 — play-threads: the DOS/PSP (thread-core) player.
    v1.21: this page no longer draws its own green plastic monitor. It wears the
    same room photograph, the same Trinitron glass rectangle, curvature, scanlines,
    glass reflection, Korean bar and portrait touch pad as 06 PLAY on the home
@@ -220,10 +220,138 @@ body.pt-adv .ejs_menu_bar { display: flex !important; }
 .pt-qi:hover, .pt-qa:hover { border-color: var(--g); color: #f4fff2; }
 .pt-qa { margin-top: 2px; color: #b7d6c2; background: #071009; }
 
+
+/* ---------- DOS: the touch mouse layer, the round ⌨ chip and its panel ---------- */
+.pt-mouse { position: absolute; inset: 0; z-index: 3; touch-action: none; }
+.pt-mouse[hidden] { display: none !important; }
+
+.pt-kbwrap { position: absolute; inset: 0; z-index: 9; pointer-events: none; }
+.pt-kbwrap[hidden] { display: none !important; }
+.pt-kbbtn {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  color: #c8ffa6;
+  background: radial-gradient(circle at 38% 32%, #16301f, #050d08 78%);
+  border: 1px solid #4f7a5e;
+  box-shadow: 0 0 0 2px #030a06aa, 0 2px 8px #000b, inset 0 0 10px #0b3018;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  z-index: 3;
+}
+.pt-kbbtn i {
+  position: relative;
+  width: 17px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  display: block;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 2.5px, currentColor 2.5px 4px, transparent 4px 5.5px) 2px 2px / 13px 2px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px, transparent 5px 7px) 2px 6px / 10px 2px no-repeat;
+  opacity: .95;
+}
+.pt-kbbtn-t {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 6.5px;
+  font-weight: 800;
+  letter-spacing: .5px;
+  color: #a9e08a;
+  text-shadow: 0 1px 2px #000;
+}
+.pt-kbbtn::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid #9cfb7133;
+  animation: ptkbpulse 2.6s ease-in-out infinite;
+}
+.pt-kbbtn[data-on="1"] { background: radial-gradient(circle at 38% 32%, #3c6a4b, #0d1c12 80%); border-color: var(--g); color: #f4ffe8; }
+.pt-kbbtn[data-on="1"]::after { animation: none; border-color: #9cfb7199; }
+@keyframes ptkbpulse { 0%, 100% { opacity: .35; } 50% { opacity: .9; } }
+
+.pt-kbpanel {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  background: linear-gradient(#040d09fa, #020a06fa);
+  border: 1px solid #2f5a3d;
+  border-radius: 4px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  pointer-events: auto;
+  font-size: 8.5px;
+}
+.pt-kbpanel[hidden] { display: none !important; }
+.pt-kbp-h { display: flex; align-items: center; gap: 4px; color: var(--g2); font-size: 8px; letter-spacing: .4px; flex-wrap: wrap; }
+.pt-kbp-h b { font-size: 9.5px; font-weight: 800; color: #eaffea; }
+.pt-kbp-sc { display: flex; gap: 3px; margin-left: auto; }
+.pt-kbp-sc button {
+  font: inherit; font-size: 7.5px; padding: 2px 6px; border-radius: 9px;
+  background: #0a1710; color: #a9c6b5; border: 1px solid #35553f; cursor: pointer;
+}
+.pt-kbp-sc button.on { background: #2c4132; border-color: var(--g); color: #f2ffe8; }
+.pt-kbp-x, .pt-kbp-back {
+  font: inherit; font-size: 9px; line-height: 1; padding: 3px 6px; border-radius: 3px;
+  background: #0c1811; color: #cfe9d5; border: 1px solid var(--line); cursor: pointer;
+}
+.pt-kbp-x { margin-left: 2px; }
+.pt-kbp-now { color: #9fbdab; font-size: 7.5px; margin-left: auto; }
+.pt-kbp-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.pt-kbp-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  font: inherit; font-size: 8.5px; text-align: left; padding: 4px 6px;
+  border-radius: 3px; background: #0a1710; border: 1px solid #28402f; color: #dcf3e1; cursor: pointer;
+}
+.pt-kbp-row .k { color: #a9c6b5; }
+.pt-kbp-row .v { color: var(--g2); font-weight: 700; }
+.pt-kbp-row:hover, .pt-kbp-row:active { border-color: var(--g); }
+.pt-kbp-keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.pt-kbp-key {
+  font: inherit; font-size: 8.5px; padding: 5px 1px; border-radius: 3px;
+  background: #0a1710; border: 1px solid #28402f; color: #dcf3e1; cursor: pointer;
+}
+.pt-kbp-key.on { background: #2c4132; border-color: var(--g); color: #fff; }
+.pt-kbp-mouse { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 7.5px; color: #9fbdab; padding: 2px 1px; }
+.pt-kbp-mouse label { display: inline-flex; align-items: center; gap: 3px; }
+.pt-kbp-mouse input { width: 11px; height: 11px; margin: 0; accent-color: #9cfb71; }
+.pt-kbp-tag { margin-left: auto; color: #7c9c88; font-size: 7px; }
+.pt-kbp-f { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: auto; padding-top: 2px; }
+.pt-kbp-btn {
+  font: inherit; font-size: 8px; padding: 5px 8px; border-radius: 4px;
+  background: linear-gradient(#22362a, #101c15); border: 1px solid #3f6d4d; color: #e6ffe9; cursor: pointer;
+}
+.pt-kbp-btn:hover { border-color: var(--g); }
+.pt-kbp-note { font-size: 7px; color: #7c9c88; line-height: 1.3; }
+
 a.pa9-tb { text-decoration: none; display: inline-flex; align-items: center; }
 
-/* the pad is drawn by crt-play-v121.css; this page just hides it on request */
+/* the pad is drawn by crt-play-v124.css; this page just hides it on request.
+   v1.24: in portrait the hidden pad still keeps its half of the screen, so the
+   television keeps the exact framing it had (no room/shelf appears above it). */
 #pt-pad[hidden] { display: none !important; }
+@media (orientation: portrait) {
+  #pt-pad.pa9-pad-off { display: flex !important; visibility: hidden; pointer-events: none; }
+}
 
 /* ---------- phone-portrait: type and chrome sized for a 350px tube ---------- */
 @media (max-width: 700px) {

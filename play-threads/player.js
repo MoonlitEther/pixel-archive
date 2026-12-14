@@ -63,7 +63,7 @@
   var st = {
     sys: 'dos', rom: null, running: false, started: false, bootTimer: 0, osdTimer: 0,
     emu: null, db: null, paused: false, lib: [], padHidden: false, launchSeq: 0,
-    src: null, dosMode: 'conf', altTried: false
+    src: null, dosMode: 'conf', altTried: false, kbmap: null, touchMouse: true, pad: null
   };
 
   function id(x) { return document.getElementById(x); }
@@ -191,6 +191,11 @@
     var iw = P.w * k, ih = P.h * k;
     var x0 = ox + stageW / 2 - (P.body[0] + P.body[2] / 2) * iw;
     var y0 = oy + stageH / 2 - (P.body[1] + P.body[3] / 2) * ih;
+    /* v1.24: a very tall phone gave the centred photograph room above the set, so the
+       shelf of figures over the television came into view. Keep the set's top edge at
+       or above the stage top — the wall above is cropped, the glass stays whole. */
+    var yTop = oy - P.body[1] * ih;
+    if (y0 > yTop) y0 = yTop;
     var url = photoUrl(tall);
     if (url) screen.style.backgroundImage = url;
     screen.style.backgroundColor = '#06080b';
@@ -530,10 +535,286 @@
     return { files: files, changed: changed, note: notes.join(' · ') };
   }
 
+  /* ---------- large archives: patch the zip without unzipping it ----------
+     A 640MB Korean DOS pack (《캠퍼스 러브 스토리》 and friends) cannot be
+     inflated inside a phone browser: readZip used to give up past 320MB and the
+     raw zip reached DOSBox Pure, which answered with its own `Z:\>` shell
+     instead of the game. The light path reads only the tail (central directory)
+     and the few small text files, then builds a new zip whose entries carry
+     their ORIGINAL compressed bytes as Blob slices — no inflate, no copy — with
+     a fresh DOSBOX.CONF in front. Memory stays flat whatever the archive size. */
+  var LARGE_ZIP = 64 * 1024 * 1024;
+
+  function sliceBuf(blob, a, b) { return blob.slice(a, Math.min(b, blob.size)).arrayBuffer(); }
+
+  function readCd(blob, off, len) {
+    return sliceBuf(blob, off, off + len).then(function (buf) {
+      var dv = new DataView(buf), p = 0, out = [];
+      while (p + 46 <= buf.byteLength && dv.getUint32(p, true) === 0x02014b50 && out.length < 20000) {
+        var flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
+        var crc = dv.getUint32(p + 16, true);
+        var csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+        var nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+        var lho = dv.getUint32(p + 42, true);
+        if (el && p + 46 + nl + el <= buf.byteLength) {
+          var ex = new DataView(buf, p + 46 + nl, el), q = 0;
+          while (q + 4 <= el) {
+            var hid = ex.getUint16(q, true), hsz = ex.getUint16(q + 2, true);
+            if (hid === 0x0001) {
+              var r = q + 4, end = q + 4 + hsz;
+              if (usize === 0xffffffff && r + 8 <= end) { usize = Number(ex.getBigUint64(r, true)); r += 8; }
+              if (csize === 0xffffffff && r + 8 <= end) { csize = Number(ex.getBigUint64(r, true)); r += 8; }
+              if (lho === 0xffffffff && r + 8 <= end) { lho = Number(ex.getBigUint64(r, true)); r += 8; }
+              break;
+            }
+            q += 4 + hsz;
+          }
+        }
+        out.push({ name: decodeName(new Uint8Array(buf, p + 46, nl), !!(flags & 0x0800)),
+                   method: method, crc: crc, csize: csize, usize: usize, lho: lho, flags: flags });
+        p += 46 + nl + el + cl;
+      }
+      if (!out.length) throw new Error('빈 ZIP');
+      return out;
+    });
+  }
+
+  /* the central directory only — a 640MB archive costs a few KB of reads */
+  function readZipIndex(blob) {
+    var tailLen = Math.min(blob.size, 68000);
+    return sliceBuf(blob, blob.size - tailLen, blob.size).then(function (buf) {
+      var u8 = new Uint8Array(buf), dv = new DataView(buf), eocd = -1, i;
+      for (i = u8.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      if (eocd < 0) throw new Error('ZIP 형식이 아닙니다');
+      var count = dv.getUint16(eocd + 10, true);
+      var cdOff = dv.getUint32(eocd + 16, true), cdSize = dv.getUint32(eocd + 12, true);
+      if (cdOff !== 0xffffffff && count !== 0xffff) return readCd(blob, cdOff, cdSize);
+      /* zip64: the locator sits just before the classic EOCD */
+      var loc = eocd - 20;
+      if (loc < 0 || dv.getUint32(loc, true) !== 0x07064b50) throw new Error('ZIP64 위치를 찾지 못했습니다');
+      var z64 = Number(dv.getBigUint64(loc + 8, true));
+      return sliceBuf(blob, z64, z64 + 56).then(function (b2) {
+        var d2 = new DataView(b2);
+        if (d2.getUint32(0, true) !== 0x06064b50) throw new Error('ZIP64 헤더 오류');
+        return readCd(blob, Number(d2.getBigUint64(48, true)), Number(d2.getBigUint64(40, true)));
+      });
+    });
+  }
+
+  /* where each entry's compressed bytes start (local header name/extra lengths) */
+  function localOffsets(blob, entries) {
+    return Promise.all(entries.map(function (e) {
+      return sliceBuf(blob, e.lho, e.lho + 30).then(function (b) {
+        var dv = new DataView(b);
+        if (dv.getUint32(0, true) !== 0x04034b50) throw new Error('잘못된 ZIP 헤더');
+        e.dataOff = e.lho + 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+        return e;
+      });
+    }));
+  }
+
+  function readEntryText(blob, e, max) {
+    if (!e || e.usize > (max || 1048576)) return Promise.resolve(null);
+    if (e.method === 0) return sliceBuf(blob, e.dataOff, e.dataOff + e.csize).then(function (b) { return new Uint8Array(b); });
+    if (e.method !== 8) return Promise.resolve(null);
+    return sliceBuf(blob, e.dataOff, e.dataOff + e.csize)
+      .then(function (b) { return inflateRaw(new Uint8Array(b)); })
+      .catch(function () { return null; });
+  }
+
+  /* a zip whose old entries are copied as raw compressed blobs */
+  function buildZipRaw(items) {
+    var parts = [], central = [], offset = 0, enc = new TextEncoder();
+    items.forEach(function (it) {
+      var nm = enc.encode(it.name);
+      var method = it.method || 0;
+      var csize = it.csize || 0, usize = it.usize || 0, crc = it.crc || 0;
+      var data = it.data;
+      if (data instanceof Uint8Array) {
+        csize = usize = data.length;
+        crc = crc32(data);
+        method = 0;
+      }
+      var lh = new Uint8Array(30 + nm.length);
+      var d = new DataView(lh.buffer);
+      d.setUint32(0, 0x04034b50, true); d.setUint16(4, 20, true); d.setUint16(6, 0x0800, true);
+      d.setUint16(8, method, true);
+      d.setUint32(14, crc, true); d.setUint32(18, csize, true); d.setUint32(22, usize, true);
+      d.setUint16(26, nm.length, true); d.setUint16(28, 0, true);
+      lh.set(nm, 30);
+      parts.push(lh, data);
+      var cd = new Uint8Array(46 + nm.length);
+      var c = new DataView(cd.buffer);
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
+      c.setUint16(8, 0x0800, true); c.setUint16(10, method, true);
+      c.setUint32(16, crc, true); c.setUint32(20, csize, true); c.setUint32(24, usize, true);
+      c.setUint16(28, nm.length, true); c.setUint32(42, offset, true);
+      cd.set(nm, 46);
+      central.push(cd);
+      offset += 30 + nm.length + csize;
+    });
+    var cdSize = central.reduce(function (a, p) { return a + p.length; }, 0);
+    var eocd = new DataView(new ArrayBuffer(22));
+    eocd.setUint32(0, 0x06054b50, true);
+    eocd.setUint16(8, items.length, true); eocd.setUint16(10, items.length, true);
+    eocd.setUint32(12, cdSize, true); eocd.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [new Uint8Array(eocd.buffer)]), { type: 'application/zip' });
+  }
+
+  function asciiAlias(name, seq) {
+    if (asciiOnly(name)) return { name: name, changed: false };
+    var parts = name.split('/'), out = [];
+    parts.forEach(function (p, idx) {
+      if (asciiOnly(p) && p) { out.push(p); return; }
+      seq.n += 1;
+      var n = seq.n < 10 ? '0' + seq.n : String(seq.n);
+      if (idx === parts.length - 1) {
+        var m = /\.([A-Za-z0-9]{1,5})$/.exec(p);
+        out.push('F' + n + '.' + (m ? m[1].toUpperCase() : 'BIN'));
+      } else out.push('D' + n);
+    });
+    return { name: out.join('/'), changed: true };
+  }
+
+  /* the same decisions normalizeDos makes, taken from the index alone */
+  function planDos(names, hintText) {
+    var keep = [], dropped = 0, notes = [];
+    names.forEach(function (e) {
+      var n = e.name.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+      if (!n || n.slice(-1) === '/') { dropped++; return; }
+      if (/(^|\/)\.\.?(\/|$)/.test(n)) { dropped++; return; }
+      if (/^(__MACOSX\/|\._)/i.test(n) || /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(n)) { dropped++; return; }
+      if (/\.(url|lnk|ico)$/i.test(n)) { dropped++; return; }
+      if (/^dosbox\//i.test(n)) { dropped++; return; }
+      if (/\/(dosbox|autoexec)\.conf$/i.test(n) || /^dosbox\.conf$/i.test(n)) { dropped++; return; }
+      e.short = n;
+      keep.push(e);
+    });
+    if (dropped) notes.push('런처·군더더기 ' + dropped + '개 제외');
+
+    /* one wrapper folder around the whole game */
+    var tops = {};
+    keep.forEach(function (e) { tops[e.short.split('/')[0]] = 1; });
+    var keys = Object.keys(tops);
+    if (keys.length === 1 && keep.length) {
+      var pre = keys[0] + '/';
+      if (keep.every(function (e) { return e.short.indexOf(pre) === 0; })) {
+        keep.forEach(function (e) { e.short = e.short.slice(pre.length); });
+        notes.push('폴더 한 겹 풀기');
+      }
+    }
+
+    /* names DOS can read */
+    var seq = { n: 0 }, aliased = 0;
+    keep.forEach(function (e) {
+      var a = asciiAlias(e.short, seq);
+      if (a.changed) aliased++;
+      e.out = a.name;
+    });
+    if (aliased) notes.push('한글 파일명 ' + aliased + '개 정리');
+
+    var rootBats = [], rootExes = [], rootComs = [], cds = [];
+    keep.forEach(function (e) {
+      if (e.out.indexOf('/') >= 0) return;
+      var x = ext(e.out);
+      if (x === 'bat' || x === 'cmd') rootBats.push(e.out);
+      else if (x === 'exe') rootExes.push(e.out);
+      else if (x === 'com') rootComs.push(e.out);
+    });
+    keep.forEach(function (e) {
+      if (e.out.indexOf('/') >= 0) return;
+      if (/\.(cue|iso|img)$/i.test(e.out)) cds.push(e.out);
+    });
+
+    var start = '';
+    var lines = String(hintText || '').split(/\r?\n/).map(function (s) { return s.trim(); })
+      .filter(function (s) { return s && s.charAt(0) !== '@' && !/^rem\b/i.test(s) && !/^(mount|imgmount|cd|cls|set)\b/i.test(s); });
+    if (lines.length) {
+      var b0 = lines[0].split(/\s+/)[0].replace(/\\/g, '/').split('/').pop().toLowerCase();
+      keep.forEach(function (e) {
+        if (!start && e.out.toLowerCase() === b0) start = e.out;
+      });
+      if (!start) {
+        var cands = /\./.test(b0) ? [b0] : [b0 + '.bat', b0 + '.exe', b0 + '.com'];
+        keep.forEach(function (e) {
+          if (!start && cands.indexOf(e.out.toLowerCase()) >= 0) start = e.out;
+        });
+      }
+    }
+    if (!start) {
+      var pref = /^(play|start|game|run|go|launch|exec|boot)/i;
+      var skip = /^(setup|install|config|sound|set|uninst|readme|dos4gw)/i;
+      var bats = rootBats.slice().sort(function (a, b) {
+        var pa = pref.test(a) ? 0 : 1, pb = pref.test(b) ? 0 : 1;
+        if (pa !== pb) return pa - pb;
+        var sa = skip.test(a) ? 1 : 0, sb = skip.test(b) ? 1 : 0;
+        if (sa !== sb) return sa - sb;
+        return a.length - b.length;
+      });
+      if (bats.length) start = bats[0];
+      else if (rootExes.length === 1) start = rootExes[0];
+      else if (rootExes.length) {
+        var good = rootExes.filter(function (n) { return !skip.test(n); });
+        start = good[0] || rootExes[0];
+      } else if (rootComs.length === 1) start = rootComs[0];
+    }
+    return { keep: keep, start: start, cds: cds, notes: notes };
+  }
+
+  function lightPatch(rom, mode) {
+    var blob = rom.blob;
+    bootStep('큰 도스 롬 살피는 중… (압축을 풀지 않고 목록만 읽습니다)');
+    return readZipIndex(blob).then(function (entries) {
+      /* the launcher's own autoexec.conf usually names the file to run */
+      var hintE = null;
+      entries.forEach(function (e) {
+        if (/^(dosbox|autoexec)\.conf$/i.test(e.name) && !hintE) hintE = e;
+      });
+      return localOffsets(blob, entries).then(function () {
+        return readEntryText(blob, hintE, 65536);
+      }).then(function (hintBytes) {
+        var plan = planDos(entries, hintBytes ? latin1Str(hintBytes) : '');
+        if (!plan.keep.length) return { blob: null };
+
+        var conf = mode !== 'bat';
+        var body = ['[autoexec]', '@echo off', 'mount c /', 'c:', 'cd \\', 'cls'];
+        if (plan.cds.length && !plan.start) {
+          /* nothing to run from the hard drive: the CD is the game */
+          body.push('imgmount d "' + plan.cds[0] + '" -t cdrom');
+          body.push('d:');
+        } else if (plan.start) {
+          body.push(plan.start);
+        }
+        var text = body.join('\r\n') + '\r\n';
+        var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
+        plan.keep.forEach(function (e) {
+          items.push({
+            name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
+            data: blob.slice(e.dataOff, e.dataOff + e.csize)
+          });
+        });
+        var out = buildZipRaw(items);
+        var note = plan.notes.slice();
+        if (plan.start) note.push('시작 파일 ' + plan.start);
+        else if (plan.cds.length) note.push('CD 이미지 ' + plan.cds[0]);
+        bootStep('큰 도스 롬 정리 · ' + note.join(' · '));
+        return { blob: out, note: note.join(' · ') };
+      });
+    }).then(function (res) {
+      if (!res || !res.blob) return rom;
+      var f = new File([res.blob], rom.name, { type: 'application/zip' });
+      return { sys: rom.sys, name: rom.name, blob: f, size: f.size, note: res.note };
+    });
+  }
+
   function prepDos(rom, mode) {
     if (!rom || rom.sys !== 'dos') return Promise.resolve(rom);
     if (!HAS_DECOMP) return Promise.resolve(rom);
-    if ((rom.size || 0) > 300 * 1024 * 1024) return Promise.resolve(rom);
+    if (!rom.blob) return Promise.resolve(rom);
+    /* anything past 64MB is patched from the central directory instead of being
+       inflated: a 640MB pack would otherwise be dropped back to DOSBox Pure's
+       own Z:\> shell (v1.24) */
+    if (rom.blob.size > LARGE_ZIP && /\.(zip|dosz)$/i.test(rom.name || '')) return lightPatch(rom, mode);
     var single = !/\.(zip|dosz)$/i.test(rom.name || '');
     if (single && !/\.(exe|com|bat)$/i.test(rom.name || '')) return Promise.resolve(rom);
     bootStep('도스 롬 살피는 중…');
@@ -579,12 +860,17 @@
     id('pt-sys').value = sy.id;
     id('pt-idle').hidden = true;
     id('pt-stage').hidden = false;
+    st.kbmap = kbMapFor();
+    closeKb();
+    syncKbBtn();
+    syncMouse();
     renderCtrl();
     layoutSoon();
 
     var game = id('pt-game');
     game.innerHTML = '';
-    bootShow('롬 불러오는 중…', rom.name + ' · ' + sy.ko + ' / ' + sy.core);
+    bootShow('롬 불러오는 중…', rom.name + ' · ' + sy.ko + ' / ' + sy.core +
+      (rom.size > 64 * 1024 * 1024 ? ' · 큰 롬이라 준비에 1~2분 걸릴 수 있습니다' : ''));
 
     var seq = ++st.launchSeq;
     var fileName = rom.name || 'game';
@@ -614,13 +900,18 @@
     window.EJS_onSaveState = function () {};
     window.EJS_emulator = null;
 
+    /* a 600MB DOS pack is copied into the core's memory before its first frame:
+       give the really big ones minutes, not 70 seconds */
+    var wait = 70000;
+    if (rom.size > 64 * 1024 * 1024) wait = 150000;
+    if (rom.size > 300 * 1024 * 1024) wait = 330000;
     clearTimeout(st.bootTimer);
     st.bootTimer = setTimeout(function () {
       if (!st.started && st.running) {
         bootFail('게임 화면이 뜨지 않았습니다',
-          '코어 로딩이 70초를 넘었습니다. 네트워크가 느리거나 이 기기에서 코어가 실행되지 않을 수 있습니다.');
+          '코어 로딩이 ' + Math.round(wait / 1000) + '초를 넘었습니다. 큰 롬은 준비에 오래 걸리거나 이 기기의 메모리가 모자랄 수 있습니다. 한 번 더 시도해 보세요.');
       }
-    }, 70000);
+    }, wait);
 
     loadScript(CDN + 'loader.js').then(function () {
       watchCanvas(0);
@@ -674,7 +965,10 @@
     osd('실행 중 · ' + (st.rom ? st.rom.name : 'ROM') + ' · [메뉴]에서 세이브와 설정', false);
     id('pt-idle').hidden = true;
     id('pt-stage').hidden = false;
+    st.kbmap = kbMapFor();
     renderCtrl();
+    syncKbBtn();
+    syncMouse();
     layoutSoon();
   }
 
@@ -708,6 +1002,9 @@
     id('pt-stage').hidden = true;
     id('pt-idle').hidden = false;
     osd('');
+    closeKb();
+    syncKbBtn();
+    syncMouse();
     renderCtrl();
     refreshLib();
   }
@@ -754,7 +1051,137 @@
       .then(refreshLib).catch(function () {});
   }
 
-  /* ---------------- input ---------------- */
+  /* ---------------- input ----------------
+     v1.24: the touch pad is the shared one (pa-pad-v124.js). On a console core
+     its buttons are RetroArch pad buttons; on DOS the very same buttons are
+     keyboard keys, and the round ⌨ tool under the ⓘ corner maps them. Every
+     finger keeps its own pointerId, so the D-pad and a face button can be held
+     together. */
+
+  var KEYDEF = {
+    ArrowUp:    { key: 'ArrowUp',    code: 'ArrowUp',     kc: 38, label: '↑' },
+    ArrowDown:  { key: 'ArrowDown',  code: 'ArrowDown',   kc: 40, label: '↓' },
+    ArrowLeft:  { key: 'ArrowLeft',  code: 'ArrowLeft',   kc: 37, label: '←' },
+    ArrowRight: { key: 'ArrowRight', code: 'ArrowRight',  kc: 39, label: '→' },
+    Enter:      { key: 'Enter',      code: 'Enter',       kc: 13, label: 'Enter' },
+    Space:      { key: ' ',          code: 'Space',       kc: 32, label: 'Space' },
+    Escape:     { key: 'Escape',     code: 'Escape',      kc: 27, label: 'Esc' },
+    Tab:        { key: 'Tab',        code: 'Tab',         kc: 9,  label: 'Tab' },
+    Backspace:  { key: 'Backspace',  code: 'Backspace',   kc: 8,  label: 'Back' },
+    Shift:      { key: 'Shift',      code: 'ShiftLeft',   kc: 16, label: 'Shift', mod: 'shift' },
+    Ctrl:       { key: 'Control',    code: 'ControlLeft', kc: 17, label: 'Ctrl',  mod: 'ctrl' },
+    Alt:        { key: 'Alt',        code: 'AltLeft',     kc: 18, label: 'Alt',   mod: 'alt' },
+    Y:  { key: 'y', code: 'KeyY', kc: 89, label: 'Y' },
+    N:  { key: 'n', code: 'KeyN', kc: 78, label: 'N' },
+    Z:  { key: 'z', code: 'KeyZ', kc: 90, label: 'Z' },
+    X:  { key: 'x', code: 'KeyX', kc: 88, label: 'X' },
+    C:  { key: 'c', code: 'KeyC', kc: 67, label: 'C' },
+    W:  { key: 'w', code: 'KeyW', kc: 87, label: 'W' },
+    A:  { key: 'a', code: 'KeyA', kc: 65, label: 'A' },
+    S:  { key: 's', code: 'KeyS', kc: 83, label: 'S' },
+    D:  { key: 'd', code: 'KeyD', kc: 68, label: 'D' },
+    '1': { key: '1', code: 'Digit1', kc: 49, label: '1' },
+    '2': { key: '2', code: 'Digit2', kc: 50, label: '2' },
+    '3': { key: '3', code: 'Digit3', kc: 51, label: '3' },
+    '4': { key: '4', code: 'Digit4', kc: 52, label: '4' },
+    F1: { key: 'F1', code: 'F1', kc: 112, label: 'F1' },
+    F2: { key: 'F2', code: 'F2', kc: 113, label: 'F2' },
+    F3: { key: 'F3', code: 'F3', kc: 114, label: 'F3' },
+    F4: { key: 'F4', code: 'F4', kc: 115, label: 'F4' }
+  };
+  var KBPAL = ['Enter', 'Space', 'Escape', 'Tab', 'Shift', 'Ctrl', 'Alt', 'Backspace',
+               'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+               'Y', 'N', 'Z', 'X', 'C', 'W', 'A', 'S', 'D', '1', '2', '3', '4', 'F1', 'F2', 'F3', 'F4'];
+  var KBDEF = { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight',
+                A: 'Enter', B: 'Space', X: 'Escape', Y: 'Alt',
+                START: 'Enter', SELECT: 'Tab', L: 'Shift', R: 'Ctrl', L2: 'F1', R2: 'F2' };
+  var KBCTL = [
+    ['UP', '십자 ↑'], ['DOWN', '십자 ↓'], ['LEFT', '십자 ←'], ['RIGHT', '십자 →'],
+    ['A', 'A 버튼'], ['B', 'B 버튼'], ['X', 'X 버튼'], ['Y', 'Y 버튼'],
+    ['START', 'START'], ['SELECT', 'SELECT'], ['L', 'L1'], ['R', 'R1'],
+    ['L2', 'L2'], ['R2', 'R2']
+  ];
+  var KB_LS = 'pa.doskeys.v1';
+
+  function kbLoad() {
+    try {
+      var o = JSON.parse(localStorage.getItem(KB_LS) || '{}');
+      return (o && typeof o === 'object') ? o : {};
+    } catch (e) { return {}; }
+  }
+  function kbStore(o) { try { localStorage.setItem(KB_LS, JSON.stringify(o)); } catch (e) {} }
+  function romKey() {
+    var n = (st.src && st.src.name) || (st.rom && st.rom.name) || 'dos';
+    return base(n).toLowerCase().replace(/[^a-z0-9가-힣._-]+/g, '_').slice(0, 60) || 'dos';
+  }
+  function kbMapFor() {
+    var o = kbLoad(), m = {}, k;
+    for (k in KBDEF) m[k] = KBDEF[k];
+    var g = o.g || {}, r = (o.r || {})[romKey()] || {};
+    for (k in g) if (k in m) m[k] = g[k];
+    for (k in r) if (k in m) m[k] = r[k];
+    return m;
+  }
+  function kbSet(scope, ctl, val) {
+    var o = kbLoad();
+    if (scope === 'all') { o.g = o.g || {}; o.g[ctl] = val; }
+    else { o.r = o.r || {}; var rk = romKey(); o.r[rk] = o.r[rk] || {}; o.r[rk][ctl] = val; }
+    kbStore(o);
+    st.kbmap = kbMapFor();
+    renderKb();
+  }
+  function kbReset(scope) {
+    var o = kbLoad();
+    if (scope === 'all') { delete o.g; delete o.r; }
+    else { o.r = o.r || {}; delete o.r[romKey()]; }
+    kbStore(o);
+    st.kbmap = kbMapFor();
+    renderKb();
+  }
+  function kbDesc(id) {
+    if (!id) return null;
+    if (typeof id === 'string') return KEYDEF[id] || null;
+    return id;   /* a key typed in by hand */
+  }
+  function kbLabel(id) {
+    var d = kbDesc(id);
+    return d ? (d.label || d.key || '?') : '—';
+  }
+
+  function isDos() { return !!(st.rom && sysOf(st.rom.sys).id === 'dos'); }
+
+  /* a key into the core: the same DOM event a real keyboard would send */
+  function kbSend(type, id) {
+    var d = kbDesc(id);
+    if (!d) return;
+    var tgt = document.querySelector('#pt-game canvas') || document.body;
+    var o = {
+      key: d.key, code: d.code, keyCode: d.kc, which: d.kc,
+      bubbles: true, cancelable: true, composed: true, view: window,
+      shiftKey: d.mod === 'shift', ctrlKey: d.mod === 'ctrl', altKey: d.mod === 'alt'
+    };
+    try { tgt.dispatchEvent(new KeyboardEvent(type, o)); } catch (e) {}
+  }
+
+  var kbdHeld = {}, kbdAt = {};
+  function kbHold(id, on) {
+    if (!id) return;
+    var n = kbdHeld[id] || 0;
+    if (on) {
+      kbdHeld[id] = n + 1;
+      if (n === 0) { kbdAt[id] = performance.now(); kbSend('keydown', id); }
+    } else if (n > 0) {
+      kbdHeld[id] = n - 1;
+      if (kbdHeld[id] === 0) {
+        /* a very quick tap can land between two emulated frames: hold it ~3 frames */
+        var left = 90 - (performance.now() - (kbdAt[id] || 0));
+        if (left > 0) setTimeout(function () { kbSend('keyup', id); }, left);
+        else kbSend('keyup', id);
+      }
+    }
+  }
+
+  /* the pad's buttons, as RetroArch pad buttons */
   function key(b, on) {
     var e = st.emu;
     if (!e || !e.gameManager) return;
@@ -762,35 +1189,210 @@
     if (i == null) return;
     try { e.gameManager.simulateInput(0, i, on ? 1 : 0); } catch (err) {}
   }
-  function bindPad() {
-    var pad = id('pt-pad');
-    var held = {}, downAt = {};
-    function press(b, on) {
-      if (held[b] === on) return;
-      held[b] = on;
-      pad.querySelectorAll('[data-btn="' + b + '"]').forEach(function (el) { el.setAttribute('data-on', on ? '1' : '0'); });
-      if (on) { downAt[b] = performance.now(); key(b, 1); }
-      else {
-        var left = 110 - (performance.now() - (downAt[b] || 0));
-        if (left > 0) setTimeout(function () { key(b, 0); }, left); else key(b, 0);
-      }
+  /* the pad's buttons, as DOS keys */
+  function dosPress(b, on) {
+    if (b === 'UP' || b === 'DOWN' || b === 'LEFT' || b === 'RIGHT') {
+      /* D-pad and left stick share one direction set: refcount the key, so
+         letting go of one does not drop the other */
     }
-    pad.addEventListener('pointerdown', function (ev) {
-      var el = ev.target.closest('[data-btn]'); if (!el) return;
-      ev.preventDefault();
-      try { el.setPointerCapture(ev.pointerId); } catch (e) {}
-      press(el.getAttribute('data-btn'), true);
+    kbHold(st.kbmap[b], on);
+  }
+  /* sticks → analog axes (RetroArch indices 16..23, +-32767) */
+  function padAxis(name, x, y) {
+    var e = st.emu;
+    if (!e || !e.gameManager) return;
+    var A = (name === 'R') ? [20, 21, 22, 23] : [16, 17, 18, 19];
+    try {
+      e.gameManager.simulateInput(0, A[0], x > 0 ? Math.round(32767 * x) : 0);
+      e.gameManager.simulateInput(0, A[1], x < 0 ? Math.round(-32767 * x) : 0);
+      e.gameManager.simulateInput(0, A[2], y > 0 ? Math.round(32767 * y) : 0);
+      e.gameManager.simulateInput(0, A[3], y < 0 ? Math.round(-32767 * y) : 0);
+    } catch (err) {}
+  }
+  /* in DOS a stick walks with the arrow keys (hold past 34% of the travel) */
+  var stickDirs = { L: {}, R: {} };
+  function dosAxis(name, x, y) {
+    var t = 0.34, want = {
+      LEFT: x < -t, RIGHT: x > t, UP: y < -t, DOWN: y > t
+    };
+    var cur = stickDirs[name] || (stickDirs[name] = {});
+    ['UP', 'DOWN', 'LEFT', 'RIGHT'].forEach(function (d) {
+      var on = !!want[d];
+      if (!!cur[d] === on) return;
+      cur[d] = on;
+      dosPress(d, on);
     });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) {
-      pad.addEventListener(t, function (ev) {
-        var el = ev.target.closest('[data-btn]'); if (!el) return;
-        press(el.getAttribute('data-btn'), false);
-      });
+  }
+
+  function mountPad() {
+    var pad = id('pt-pad');
+    if (!pad || !window.PA_PAD) return;
+    st.pad = window.PA_PAD.mount(pad, {
+      press: function (b, on) { if (isDos()) dosPress(b, on); else key(b, on); },
+      axis: function (s, x, y) { if (isDos()) dosAxis(s, x, y); else padAxis(s, x, y); }
+    }, {
+      menu: function () { openQuick(); }
     });
-    pad.addEventListener('pointerleave', function (ev) {
-      var el = ev.target.closest('[data-btn]'); if (el) press(el.getAttribute('data-btn'), false);
+  }
+
+  /* =====================================================================
+     DOS touch keyboard: the round ⌨ chip in the corner of the glass, and the
+     mapping panel it opens. The pad's buttons are keys; this is where they are
+     changed (per game or for every DOS game), kept in localStorage.
+     ===================================================================== */
+  var kbUi = { open: false, view: 'list', sel: null, scope: 'game', listen: false };
+
+  function renderKb() {
+    if (!kbUi.open) return;
+    var p = id('pt-kb-panel');
+    if (!p) return;
+    var sc = kbUi.scope;
+    var o = kbLoad();
+    var per = (o.r || {})[romKey()] || {};
+    var hasPer = Object.keys(per).length > 0;
+    var head = '<div class="pt-kbp-h">' +
+      '<b>도스 키 매핑</b>' +
+      '<span class="pt-kbp-sc"><button type="button" data-scope="game" class="' + (sc === 'game' ? 'on' : '') + '">이 게임</button>' +
+      '<button type="button" data-scope="all" class="' + (sc === 'all' ? 'on' : '') + '">전체</button></span>' +
+      '<button type="button" class="pt-kbp-x" data-kbx="1" aria-label="닫기">✕</button></div>';
+
+    if (kbUi.view === 'pick') {
+      var ctl = kbUi.sel, cur = st.kbmap[ctl];
+      var keys = KBPAL.map(function (id) {
+        return '<button type="button" class="pt-kbp-key' + (cur === id ? ' on' : '') + '" data-k="' + esc(id) + '">' + esc(kbLabel(id)) + '</button>';
+      }).join('');
+      p.innerHTML = '<div class="pt-kbp-h"><button type="button" class="pt-kbp-back" data-act="back">←</button>' +
+        '<b>' + esc(ctlLabel(ctl)) + '</b><span class="pt-kbp-now">지금 ' + esc(kbLabel(cur)) + '</span>' +
+        '<button type="button" class="pt-kbp-x" data-kbx="1" aria-label="닫기">✕</button></div>' +
+        '<div class="pt-kbp-keys">' + keys + '</div>' +
+        '<div class="pt-kbp-f"><button type="button" class="pt-kbp-btn" data-act="listen">' +
+        (kbUi.listen ? '키보드를 누르세요…' : '키보드로 직접 입력') + '</button>' +
+        '<button type="button" class="pt-kbp-btn" data-act="list">목록으로</button></div>';
+      return;
+    }
+
+    var rows = KBCTL.map(function (c) {
+      return '<button type="button" class="pt-kbp-row" data-c="' + c[0] + '"><span class="k">' + esc(c[1]) +
+        '</span><span class="v">' + esc(kbLabel(st.kbmap[c[0]])) + '</span></button>';
+    }).join('');
+    p.innerHTML = head +
+      '<div class="pt-kbp-list">' + rows + '</div>' +
+      '<div class="pt-kbp-mouse"><label><input type="checkbox" id="pt-kbp-mouse"' +
+      (st.touchMouse ? ' checked' : '') + '> 화면 터치 = 도스 마우스</label>' +
+      '<span class="pt-kbp-tag">' + (hasPer ? '이 게임 전용 키 있음' : '기본값 사용 중') + '</span></div>' +
+      '<div class="pt-kbp-f"><button type="button" class="pt-kbp-btn" data-act="reset">' +
+      (sc === 'all' ? '전체 기본값' : '이 게임 기본값') + '</button>' +
+      '<span class="pt-kbp-note">십자·L스틱은 같은 방향키를 씁니다<br>패널 밖을 누르면 닫힙니다</span></div>';
+  }
+  function ctlLabel(c) {
+    for (var i = 0; i < KBCTL.length; i++) if (KBCTL[i][0] === c) return KBCTL[i][1];
+    return c;
+  }
+
+  function openKb() {
+    if (!isDos() || !st.started) return;
+    kbUi.open = true; kbUi.view = 'list'; kbUi.sel = null;
+    id('pt-kb-panel').hidden = false;
+    id('pt-kb-btn').setAttribute('data-on', '1');
+    st.kbmap = st.kbmap || kbMapFor();
+    renderKb();
+  }
+  function closeKb() {
+    kbUi.open = false; kbUi.listen = false;
+    var p = id('pt-kb-panel'); if (p) p.hidden = true;
+    var b = id('pt-kb-btn'); if (b) b.setAttribute('data-on', '0');
+  }
+  function toggleKb() { if (kbUi.open) closeKb(); else openKb(); }
+
+  function bindDosTool() {
+    var btn = id('pt-kb-btn');
+    if (btn) btn.addEventListener('click', function (e) { e.stopPropagation(); toggleKb(); });
+    var panel = id('pt-kb-panel');
+    if (panel) panel.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var t = e.target;
+      if (t.closest('[data-kbx]')) { closeKb(); return; }
+      var sc = t.closest('[data-scope]');
+      if (sc) { kbUi.scope = sc.getAttribute('data-scope'); renderKb(); return; }
+      var row = t.closest('[data-c]');
+      if (row) { kbUi.sel = row.getAttribute('data-c'); kbUi.view = 'pick'; kbUi.listen = false; renderKb(); return; }
+      var k = t.closest('[data-k]');
+      if (k && kbUi.sel) { kbSet(kbUi.scope, kbUi.sel, k.getAttribute('data-k')); kbUi.view = 'list'; kbUi.sel = null; renderKb(); return; }
+      var act = t.closest('[data-act]');
+      if (act) {
+        var a = act.getAttribute('data-act');
+        if (a === 'back' || a === 'list') { kbUi.view = 'list'; kbUi.sel = null; kbUi.listen = false; renderKb(); }
+        else if (a === 'reset') { kbReset(kbUi.scope); }
+        else if (a === 'listen') { kbUi.listen = true; renderKb(); }
+        return;
+      }
+      if (t.id === 'pt-kbp-mouse') { st.touchMouse = !!t.checked; syncMouse(); }
+    });
+    /* a real keyboard key, captured for the selected control */
+    window.addEventListener('keydown', function (e) {
+      if (!kbUi.open || !kbUi.listen || !kbUi.sel) return;
+      e.preventDefault(); e.stopPropagation();
+      var d = { key: e.key, code: e.code || ('Key' + String(e.key).toUpperCase()), kc: e.keyCode || e.which || 0, label: keyName(e) };
+      kbUi.listen = false;
+      kbSet(kbUi.scope, kbUi.sel, d);
+      kbUi.view = 'list'; kbUi.sel = null; renderKb();
     }, true);
-    pad.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+  }
+  function keyName(e) {
+    var k = e.key;
+    if (!k) return '?';
+    if (k === ' ') return 'Space';
+    if (k.length === 1) return k.toUpperCase();
+    return k.length > 8 ? k.slice(0, 8) : k;
+  }
+
+  function syncKbBtn() {
+    var wrap = id('pt-kbwrap');
+    if (!wrap) return;
+    var on = !!(st.started && isDos());
+    wrap.hidden = !on;
+    if (!on) closeKb();
+  }
+
+  /* ---------------- DOS touch mouse ----------------
+     A finger on the glass is the DOS mouse: drag to move, tap to click. */
+  function syncMouse() {
+    var layer = id('pt-mouse');
+    if (!layer) return;
+    layer.hidden = !(st.started && isDos() && st.touchMouse !== false);
+  }
+  function mouseTo(type, x, y, buttons) {
+    var c = document.querySelector('#pt-game canvas');
+    if (!c) return;
+    var o = { clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: buttons || 0,
+              bubbles: true, cancelable: true, view: window };
+    try { c.dispatchEvent(new MouseEvent(type, o)); } catch (e) {}
+  }
+  function bindMouse() {
+    var layer = id('pt-mouse');
+    if (!layer) return;
+    var down = false;
+    layer.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      down = true;
+      try { layer.setPointerCapture(e.pointerId); } catch (er) {}
+      mouseTo('mousemove', e.clientX, e.clientY, 0);
+      mouseTo('mousedown', e.clientX, e.clientY, 1);
+    }, { passive: false });
+    layer.addEventListener('pointermove', function (e) {
+      if (!down) return;
+      e.preventDefault();
+      mouseTo('mousemove', e.clientX, e.clientY, 1);
+    }, { passive: false });
+    function end(e) {
+      if (!down) return;
+      down = false;
+      try { layer.releasePointerCapture(e.pointerId); } catch (er) {}
+      mouseTo('mouseup', e.clientX, e.clientY, 0);
+    }
+    layer.addEventListener('pointerup', end, { passive: false });
+    layer.addEventListener('pointercancel', end, { passive: false });
+    layer.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
   /* portrait: the pad lives under the set (crt-play-v121.css decides), landscape:
@@ -798,7 +1400,10 @@
   function setPad(hidden) {
     st.padHidden = !!hidden;
     var pad = id('pt-pad');
-    if (pad) pad.hidden = !!hidden;
+    if (pad) {
+      pad.hidden = !!hidden;
+      pad.classList.toggle('pa9-pad-off', !!hidden);
+    }
     layoutSoon();
   }
   function syncPad() { setPad(st.padHidden); }
@@ -886,7 +1491,6 @@
       try { localStorage.setItem('pt.system', st.sys); } catch (e) {}
     });
     id('pt-menu').addEventListener('click', function (e) { e.stopPropagation(); openQuick(); });
-    id('pt-pad-menu').addEventListener('click', function (e) { e.stopPropagation(); openQuick(); });
     id('pt-q-x').addEventListener('click', function (e) { e.stopPropagation(); closeQuick(); });
     id('pt-quick').addEventListener('click', function (e) {
       var b = e.target.closest('[data-q]');
@@ -915,7 +1519,9 @@
         try { id('pt-game').focus(); } catch (e) {}
       }
     });
-    bindPad();
+    mountPad();
+    bindDosTool();
+    bindMouse();
     /* the stage changes size when the pad appears or the phone turns */
     try {
       if (window.ResizeObserver) {
@@ -955,6 +1561,7 @@
     var want = q.get('sys');
     if (want && SYS[want]) { st.sys = want; id('pt-sys').value = want; }
 
+    st.kbmap = kbMapFor();
     var iso = isolationNotice();
     refreshLib();
     renderCtrl();
@@ -995,6 +1602,10 @@
     eject: eject,
     layout: layout,
     normalize: function (entries, mode) { return normalizeDos(entries, mode); },
-    readZip: readZip
+    readZip: readZip,
+    readZipIndex: readZipIndex,
+    light: function (rom, mode) { return lightPatch(rom, mode || 'conf'); },
+    kb: function () { return { map: st.kbmap, store: kbLoad(), rom: romKey() }; },
+    setKb: function (scope, c, v) { kbSet(scope, c, v); return st.kbmap; }
   };
 })();

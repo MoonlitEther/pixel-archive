@@ -11,8 +11,8 @@
   <link rel="stylesheet" href="../room-assets-v027.css">
   <link rel="stylesheet" href="../room-v029.css">
   <link rel="stylesheet" href="../room-portrait-v086.css">
-  <link rel="stylesheet" href="../crt-play-v121.css?v=121">
-  <link rel="stylesheet" href="player.css?v=123">
+  <link rel="stylesheet" href="../crt-play-v124.css?v=124">
+  <link rel="stylesheet" href="player.css?v=124">
   <script>window.coi = { quiet: true };</script>
   <script src="coi-serviceworker.js"></script>
 </head>
@@ -43,6 +43,13 @@
           </div>
 
           <div class="pt-stage" id="pt-stage" hidden><div id="pt-game" class="pt-game"></div></div>
+
+          <div class="pt-mouse" id="pt-mouse" hidden aria-hidden="true"></div>
+
+          <div class="pt-kbwrap" id="pt-kbwrap" hidden>
+            <button type="button" class="pt-kbbtn" id="pt-kb-btn" aria-label="도스 키 매핑" title="도스 키 매핑"><i aria-hidden="true"></i><span class="pt-kbbtn-t">키</span></button>
+            <div class="pt-kbpanel" id="pt-kb-panel" hidden></div>
+          </div>
 
           <div class="pt-osd" id="pt-osd" role="status" aria-live="polite"></div>
 
@@ -83,33 +90,8 @@
       </div>
     </div>
 
-    <!-- the portrait touch pad, exactly as 06 PLAY draws it on the home CRT -->
-    <div class="pa9-pad" id="pt-pad">
-      <div class="pa9-pad-head">
-        <button type="button" class="pa9-sh" data-btn="L">L</button>
-        <div class="pa9-pad-mid">
-          <button type="button" class="pa9-sh" data-btn="SELECT">SELECT</button>
-          <button type="button" class="pa9-sh" data-btn="START">START</button>
-          <button type="button" class="pa9-sh menu" id="pt-pad-menu">메뉴</button>
-        </div>
-        <button type="button" class="pa9-sh" data-btn="R">R</button>
-      </div>
-      <div class="pa9-pad-body">
-        <div class="pa9-dpad">
-          <button type="button" class="pa9-d up" data-btn="UP" aria-label="위">▲</button>
-          <button type="button" class="pa9-d left" data-btn="LEFT" aria-label="왼쪽">◀</button>
-          <span class="pa9-d hub"></span>
-          <button type="button" class="pa9-d right" data-btn="RIGHT" aria-label="오른쪽">▶</button>
-          <button type="button" class="pa9-d down" data-btn="DOWN" aria-label="아래">▼</button>
-        </div>
-        <div class="pa9-face">
-          <button type="button" class="pa9-f x" data-btn="X">X</button>
-          <button type="button" class="pa9-f y" data-btn="Y">Y</button>
-          <button type="button" class="pa9-f a" data-btn="A">A</button>
-          <button type="button" class="pa9-f b" data-btn="B">B</button>
-        </div>
-      </div>
-    </div>
+    <!-- the touch pad: the same integral D-pad, sticks and shoulder bar as 06 PLAY -->
+    <div class="pa9-pad" id="pt-pad"></div>
   </div>
 
   <!-- reads the photograph URLs out of the home CSS (never painted) -->
@@ -117,6 +99,6 @@
 </main>
 
 <input type="file" id="pt-file" hidden multiple>
-<script src="player.js?v=123" defer></script>
+<script src="../pa-pad-v124.js?v=124" defer></script><script src="player.js?v=124" defer></script>
 </body>
 </html>
