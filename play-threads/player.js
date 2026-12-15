@@ -1,4 +1,4 @@
-/* PIXEL ARCHIVE v1.25 — play-threads: DOS · PSP player.
+/* PIXEL ARCHIVE v1.34 — play-threads: DOS · PSP player.
    Runs as its own top-level page so coi-serviceworker can hand it COOP/COEP and
    SharedArrayBuffer becomes available: dosbox_pure and ppsspp are thread-only
    cores and cannot start inside the normal home page (GitHub Pages sends no
@@ -235,6 +235,8 @@
     id('pt-boot-a').hidden = false;
   }
   function bootHide() { var b = id('pt-boot'); if (b) { b.hidden = true; b.classList.remove('fail'); } }
+  /* a load that cannot go on is told as a failure, never left as a spinner */
+  function loadFail(h, t) { if (!st.started) bootFail(h, t); }
 
   /* =====================================================================
      the room photograph on this page
@@ -489,8 +491,45 @@
      already read, a deflated one is inflated one at a time, and the core sees
      exactly the same files it did before. */
   var UNZIP_LOCAL = 64 * 1024 * 1024;
+  /* v1.34 — an entry bigger than this is not kept in the object decompress()
+     returns when the caller already writes the files itself (fileCb) */
+  var OUT_KEEP = 24 * 1024 * 1024;
+  var WRITE_CHUNK = 8 * 1024 * 1024;
 
-  function unzipInPage(u8, fileCb, textCb) {
+  /* a big entry is written into the core's filesystem piece by piece, handing the
+     thread back between pieces, so the boot line can say how far the copy is */
+  function writeBigEntry(FS, name, bytes, fileCb, textCb) {
+    if (!FS || !bytes || bytes.length < WRITE_CHUNK) return null;
+    var path = '/' + name, stream = null;
+    try {
+      var parts = String(name).split('/'), cp = '', i;
+      for (i = 0; i < parts.length - 1; i++) {
+        if (!parts[i]) continue;
+        cp += '/' + parts[i];
+        if (!FS.analyzePath(cp).exists) FS.mkdir(cp);
+      }
+      fileCb(name, new Uint8Array(0));   /* the name itself has to reach EmulatorJS */
+      stream = FS.open(path, 'w');
+    } catch (e) { return null; }
+    var pos = 0;
+    function step() {
+      if (pos >= bytes.length) {
+        try { FS.close(stream); } catch (e) {}
+        return Promise.resolve();
+      }
+      var end = Math.min(pos + WRITE_CHUNK, bytes.length);
+      try { FS.write(stream, bytes, pos, end - pos, pos); } catch (e) {
+        try { FS.close(stream); } catch (x) {}
+        return Promise.reject(e);
+      }
+      pos = end;
+      if (textCb) textCb(' ' + Math.min(99, Math.round(100 * pos / bytes.length)) + '%');
+      return new Promise(function (r) { setTimeout(r, 0); }).then(step);
+    }
+    return step();
+  }
+
+  function unzipInPage(u8, fileCb, textCb, FS) {
     var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     var eocd = -1, i;
     for (i = u8.length - 22; i >= 0 && i >= u8.length - 66000; i--) {
@@ -510,31 +549,68 @@
       jobs.push(makeJob(name, method, csize, lho));
     }
     function makeJob(name, method, csize, lho) {
-      return function () {
+      return { size: csize, run: function () {
         if (name.slice(-1) === '/') { out[name] = new Uint8Array(0); return Promise.resolve(); }
         if (lho + 30 > u8.length || dv.getUint32(lho, true) !== 0x04034b50) return Promise.resolve();
         var start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
         if (start + csize > u8.length) return Promise.resolve();
         var raw = u8.subarray(start, start + csize);
-        if (!method) { out[name] = raw; if (fileCb) fileCb(name, raw); return Promise.resolve(); }
+        if (!method) {
+          if (keepInOut(csize)) out[name] = raw;
+          if (fileCb) {
+            /* v1.34 — one FS.writeFile of a 470MB disc freezes the page for the
+               whole copy (measured 16s on a desktop, far longer on a phone) and
+               the boot line stays where it was. Written in 8MB pieces, each piece
+               hands the thread back so the percentage can be painted. */
+            var big = writeBigEntry(FS, name, raw, fileCb, textCb);
+            if (big) return big.catch(function () { try { fileCb(name, raw); } catch (e) {} });
+            fileCb(name, raw);
+          }
+          return Promise.resolve();
+        }
         if (method !== 8) return Promise.resolve();
         return inflateRaw(raw).then(function (bytes) {
-          out[name] = bytes; if (fileCb) fileCb(name, bytes);
+          if (keepInOut(bytes.length)) out[name] = bytes;
+          if (fileCb) {
+            var big2 = writeBigEntry(FS, name, bytes, fileCb, textCb);
+            if (big2) return big2.catch(function () { try { fileCb(name, bytes); } catch (e) {} });
+            fileCb(name, bytes);
+          }
         }).catch(function () {});
-      };
+      } };
     }
-    var done = 0;
+    /* v1.34 — progress by bytes, not by entries: a pack of 15 files is a 0%, 7%,
+       93%, 100% crawl otherwise, and the screen has to show the big wait.
+       (EmulatorJS's own downloadRom ignores what decompress() returns and writes
+       every file through fileCb, so the bytes of a very large entry do not have to
+       be kept a second time in `out`; only the BIOS/parent path, which passes no
+       fileCb, reads `out` and always gets every entry.) */
+    var total = 0, seen = 0, lastPct = -1;
+    jobs.forEach(function (j) { total += j.size || 0; });
+    var keepInOut = function (size) { return !fileCb || size <= OUT_KEEP; };
     return jobs.reduce(function (pr, job) {
-      return pr.then(job).then(function () {
-        done += 1;
-        if (textCb && jobs.length > 8 && !(done % 8)) textCb(' ' + Math.round(100 * done / jobs.length) + '%');
+      return pr.then(job.run).then(function () {
+        seen += job.size || 0;
+        if (!textCb) return;
+        var pct = total ? Math.min(99, Math.floor(100 * seen / total)) : 0;
+        if (pct !== lastPct) { lastPct = pct; textCb(' ' + pct + '%'); }
       });
     }, Promise.resolve()).then(function () { return out; });
   }
 
   /* checkCompression builds `new EJS_COMPRESSION(ejs)` and calls decompress(); the
      wrapper answers a big zip itself and leaves everything else — cores, assets,
-     small roms — to the class the runtime shipped. */
+     small roms — to the class the runtime shipped.
+     v1.34 — EmulatorJS keeps its own progress text inside the hidden emulator box,
+     so on a phone a 700MB pack looked frozen at "롬 불러오는 중" while it was in
+     fact unpacking for a minute or two. The percentage is put on the boot line
+     instead; a run that stops moving for LOAD_STALL says so, and a buffer past
+     WORKER_MAX is never handed to the runtime's worker to be cloned (measured:
+     that clone is what fails with "Data cannot be cloned, out of memory" and then
+     waits for a promise that never settles). */
+  var LOAD_STALL = 60 * 1000;
+  var WORKER_MAX = 160 * 1024 * 1024;
+
   function unzipBigInPage(limit, tries) {
     var Real = window.EJS_COMPRESSION;
     if (!Real) {
@@ -542,14 +618,46 @@
       return false;
     }
     if (Real.__paLocal) return true;
-    function Patched(ejs) { this._real = new Real(ejs); }
+    function Patched(ejs) { this._real = new Real(ejs); this._ejs = ejs; }
     Patched.prototype.isCompressed = function (b) { return this._real.isCompressed(b); };
     Patched.prototype.decompress = function (data, textCb, fileCb) {
       var kind = null;
       try { kind = this._real.isCompressed(data.subarray ? data.subarray(0, 10) : data.slice(0, 10)); } catch (e) { kind = null; }
       if (!kind || !data || !data.length || data.length <= limit) return this._real.decompress(data, textCb, fileCb);
-      var self = this;
-      return unzipInPage(data, fileCb, textCb).catch(function () { return self._real.decompress(data, textCb, fileCb); });
+      var self = this, big = data.length, mb = Math.max(1, Math.round(big / 1048576));
+      var last = Date.now(), done = false, stalled = false;
+      bootStep('롬 압축을 푸는 중… 0% · ' + mb + 'MB');
+      function note(m) {
+        if (done) return;
+        last = Date.now();
+        var pct = String(m || '').replace(/[^0-9]/g, '');
+        bootStep('롬 압축을 푸는 중… ' + (pct ? pct + '%' : '…') + ' · ' + mb + 'MB');
+        if (textCb) { try { textCb(m, true); } catch (e) {} }
+      }
+      var watch = setInterval(function () {
+        if (done || Date.now() - last < LOAD_STALL) return;
+        done = true; stalled = true;
+        clearInterval(watch);
+        loadFail('롬을 코어에 넣지 못했습니다',
+          mb + 'MB 압축을 푸는 중 ' + Math.round(LOAD_STALL / 1000) + '초 넘게 진행이 없었습니다. ' +
+          '이 기기의 메모리가 모자랄 수 있습니다. 한 번 더 시도하거나, CD 이미지를 빼고 실행 파일만 담은 작은 팩으로 올려 주세요.');
+      }, 2000);
+      function end() { done = true; clearInterval(watch); }
+      return unzipInPage(data, fileCb, note, this._ejs && this._ejs.Module && this._ejs.Module.FS).then(function (out) {
+        end();
+        if (!st.started) bootStep('롬을 코어에 넣었습니다 · 코어 부팅 중…');
+        return out;
+      }, function (e) {
+        end();
+        if (stalled) return Promise.reject(e || new Error('압축 해제 중단'));
+        if (big > WORKER_MAX) {
+          loadFail('롬을 코어에 넣지 못했습니다',
+            mb + 'MB 압축을 푸는 중 오류가 났습니다 (' + ((e && e.message) || e) + '). ' +
+            '이 기기의 메모리가 모자랄 수 있습니다 — 한 번 더 시도하거나 더 작은 팩으로 올려 주세요.');
+          return Promise.reject(e || new Error('압축 해제 실패'));
+        }
+        return self._real.decompress(data, textCb, fileCb);
+      });
     };
     Patched.__paLocal = true;
     window.EJS_COMPRESSION = Patched;
@@ -1375,18 +1483,131 @@
     });
   }
 
-  /* put the real track file's name into the cue's FILE line, keeping every other
-     byte (these cues are often cp949, so the text is handled as bytes) */
-  function cuePatch(text, target) {
-    var hit = false;
-    var out = String(text).replace(/(FILE\s+)("[^"\r\n]*"|\S+)/i, function (m, head, ref) {
+  /* every FILE line a .cue carries, in order — a disc can have more than one track */
+  function cueFiles(text) {
+    var out = [], re = /FILE\s+("[^"\r\n]*"|\S+)/gi, m;
+    while ((m = re.exec(String(text || '')))) {
+      if (out.length > 32) break;
+      var r = m[1];
+      out.push((r.charAt(0) === '"' ? r.slice(1, -1) : r).trim());
+    }
+    return out;
+  }
+
+  /* the cue is handled as bytes (cp949 cues are common), so a name inside it is
+     decoded only to be compared: the Korean name in the archive is real UTF-8 and
+     never equals the raw bytes */
+  function cueName(s) {
+    var b = new Uint8Array(s.length), i;
+    for (i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xFF;
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) {}
+    try { return new TextDecoder('euc-kr').decode(b); } catch (e) {}
+    return s;
+  }
+  function cueEntry(keep, ref) {
+    var b = cueName(String(ref || '')).split(/[\\/]/).pop().toLowerCase();
+    if (!b) return null;
+    var hit = null;
+    (keep || []).forEach(function (e) {
+      if (hit) return;
+      var sh = String((e.short || '').split('/').pop()).toLowerCase();
+      var ou = String((e.out || '').split('/').pop()).toLowerCase();
+      var ba = String(e.base || '').toLowerCase();
+      if (sh === b || ou === b || ba === b) hit = e;
+    });
+    return hit;
+  }
+
+  /* put the real track file's name into the cue's FILE lines, keeping every other
+     byte (these cues are often cp949, so the text is handled as bytes).
+     v1.34 — every FILE line, not only the first: measured on the core, a cue with
+     a second track file (`FILE "캠퍼스02.BIN"`, aliased to F02.BIN in the archive)
+     made dosbox_pure answer "Could not load image file" and mount an empty drive,
+     which is exactly the screen where the game asks for its CD. */
+  function cuePatch(text, keep) {
+    var changed = 0;
+    var out = String(text).replace(/(FILE\s+)("[^"\r\n]*"|\S+)/gi, function (m, head, ref) {
       var q = ref.charAt(0) === '"';
       var cur = q ? ref.slice(1, -1) : ref;
-      if (cur.toLowerCase() === String(target).toLowerCase()) return m;
-      hit = true;
-      return head + (q ? '"' + target + '"' : target);
+      var hit = cueEntry(keep, cur);
+      if (!hit) return m;
+      var b = cueName(cur).split(/[\\/]/).pop().toLowerCase();
+      if (String(hit.base || '').toLowerCase() === b) return m;
+      changed += 1;
+      return head + (q ? '"' + hit.base + '"' : hit.base);
     });
-    return { text: out, changed: hit };
+    return { text: out, changed: changed };
+  }
+
+  /* ---- v1.34 — which file in the archive really is the disc's data track -----
+     Measured on the core: `-t iso` mounts a cooked .iso and a 2352-byte raw
+     .bin/.img alike (it detects the sector size by itself), but a .cue whose
+     first track is an audio track — or whose FILE line names something that is
+     not in the archive — mounts with nothing on it: the log says `MSCDEX
+     installed` and no error, `dir d:` fails, and the game asks for a CD that is
+     already there. So the first 40KB of each candidate image is read once and
+     searched for an ISO9660 descriptor ("CD001"); the image that has one is what
+     gets mounted — the .cue first, because a cue keeps the disc's audio tracks,
+     and the bare image when the cue would present no filesystem. */
+  var DOS_IMG = { iso: 1, img: 1, mdf: 1, bin: 1 };
+  var ISO_PVD = 40000;
+
+  function hasFs(blob, e) {
+    if (!e || e.dataOff == null || e.method || !e.csize) return Promise.resolve(null);
+    var len = Math.min(e.csize, ISO_PVD);
+    return blob.slice(e.dataOff, e.dataOff + len).arrayBuffer().then(function (b) {
+      var u8 = new Uint8Array(b);
+      for (var i = 0; i + 5 <= u8.length; i++) {
+        if (u8[i] !== 0x43 || u8[i + 1] !== 0x44) continue;     /* C D */
+        if (u8[i + 2] === 0x30 && u8[i + 3] === 0x30 && u8[i + 4] === 0x31) return true;
+      }
+      return false;
+    }).catch(function () { return null; });
+  }
+
+  function inDirOf(e, cue) { return (e.dir || '') === ((cue && cue.dir) || ''); }
+
+  function chooseDisc(blob, plan, ctext) {
+    if (!plan.cd) return Promise.resolve(null);
+    var cue = plan.cd.ext === 'cue' ? plan.cd : null;
+    var refs = cue ? cueFiles(ctext) : [];
+    var track = null, missing = false, i;
+    if (cue) {
+      /* the track the cue's own first FILE line names is the one the core reads
+         as track 1; a FILE that names nothing in the archive makes the whole cue
+         unmountable, so the image is then mounted on its own */
+      if (refs.length) track = cueEntry(plan.keep, refs[0]);
+      for (i = 0; i < refs.length; i++) if (!cueEntry(plan.keep, refs[i])) missing = true;
+      if (!track) track = cueTrack(plan.keep, cue);
+    }
+    var raws = [];
+    if (track) raws.push(track);
+    if (!cue) raws.push(plan.cd);
+    plan.keep.forEach(function (e) {
+      if (e === cue || raws.indexOf(e) >= 0) return;
+      if (!DOS_IMG[e.ext] || (e.usize || 0) < CD_MIN_IMG) return;
+      if ((e.dir || '') && cue && !inDirOf(e, cue)) return;
+      raws.push(e);
+    });
+    function probe(k) {
+      if (k >= raws.length) return Promise.resolve(null);
+      return hasFs(blob, raws[k]).then(function (ok) { return ok ? raws[k] : probe(k + 1); });
+    }
+    var cueOk = (cue && track && !missing)
+      ? hasFs(blob, track).then(function (ok) { return !!ok; })
+      : Promise.resolve(false);
+    return cueOk.then(function (ok) {
+      if (ok) return { kind: 'cue', e: track };
+      return probe(0).then(function (hit) { return { kind: 'raw', e: hit || raws[0] || null }; });
+    }).then(function (pick) {
+      if (!pick || !pick.e) return null;
+      var m = { kind: pick.kind, path: pick.kind === 'cue' ? cue.out : pick.e.out, altPath: null };
+      /* the other way to mount the same disc, tried once in the conf before the
+         player gives up on D: */
+      if (pick.kind === 'cue') m.altPath = track ? track.out : null;
+      else if (cue) m.altPath = cue.out;
+      return m;
+    }).catch(function () { return null; });
   }
 
   /* the archive's own DOSBOX.CONF — mount the archive as C:, mount the CD as D:
@@ -1410,8 +1631,21 @@
              honest test is whether the drive can be read.
          So drop a drive left over from an earlier run, mount ours, and leave the
          result in PA_CD.LOG where the player reads it back after boot. */
+      /* v1.34 — the plan says what to mount (the cue, or the data image on its
+         own when the cue would present no filesystem) and, when there is another
+         way to mount the same disc, that one is tried once before giving up.
+         The readability test is done once at the end, so the log carries exactly
+         one verdict: an error line from the first attempt that the second one
+         repaired must not be read back as a failure (that was the v1.27 banner
+         over a running game). */
+      var tgt = (plan.mount && plan.mount.path) || plan.cd.out;
+      var alt = (plan.mount && plan.mount.altPath) || '';
       L.push('imgmount -u d > nul');
-      L.push('imgmount d "' + plan.cd.out + '" -t iso > c:\\PA_CD.LOG');
+      L.push('imgmount d "' + tgt + '" -t iso > c:\\PA_CD.LOG');
+      if (alt && alt !== tgt) {
+        L.push('if not exist d:\\*.* imgmount -u d >> c:\\PA_CD.LOG');
+        L.push('if not exist d:\\*.* imgmount d "' + alt + '" -t iso >> c:\\PA_CD.LOG');
+      }
       L.push('if exist d:\\*.* echo PA-CD-OK >> c:\\PA_CD.LOG');
       L.push('if not exist d:\\*.* echo PA-CD-FAIL >> c:\\PA_CD.LOG');
     }
@@ -1470,19 +1704,24 @@
         return localOffsets(blob, plan.keep).then(function () {
           /* v1.26: a .cue names its track file in its own text, so the aliased name
              has to be written into it. The cue is small, so it is inflated, fixed
-             and put back as a stored entry in place of the original. */
-          var track = (plan.cd && plan.cd.ext === 'cue') ? cueTrack(plan.keep, plan.cd) : null;
-          if (!track) return null;
-          return readEntryText(blob, plan.cd, 65536).then(function (cp) {
-            if (!cp) return null;
-            var ctext = latin1Str(cp);
-            var ref = cueRef(ctext);
-            if (ref && cueHas(plan.keep, ref)) return null;   /* already names a file that is here */
-            var fixed = cuePatch(ctext, track.base);
-            if (!fixed.changed) return null;
-            plan.notes.push('cue 트랙 이름 수정 → ' + track.base);
-            return latin1Bytes(fixed.text);
-          }).catch(function () { return null; });
+             and put back as a stored entry in place of the original.
+             v1.34: the cue is read even when it looks right, because which track
+             is track 1 decides whether the drive has a filesystem at all. */
+          var isCue = !!(plan.cd && plan.cd.ext === 'cue');
+          var cP = isCue
+            ? readEntryText(blob, plan.cd, 65536).then(function (cp) { return cp ? latin1Str(cp) : ''; })
+                .catch(function () { return ''; })
+            : Promise.resolve('');
+          return cP.then(function (ctext) {
+            return chooseDisc(blob, plan, ctext).then(function (mount) {
+              if (mount) plan.mount = mount;
+              if (!isCue || !ctext) return null;
+              var fixed = cuePatch(ctext, plan.keep);
+              if (!fixed.changed) return null;
+              plan.notes.push('cue 트랙 이름 수정 ' + fixed.changed + '건');
+              return latin1Bytes(fixed.text);
+            });
+          });
         }).then(function (cueText) {
           var conf = mode !== 'bat';
           var text = dosConf(plan, mode);
@@ -1501,7 +1740,8 @@
           var out = buildZipRaw(items);
           var note = plan.notes.slice();
           if (plan.start) note.push('시작 파일 ' + (plan.start.dir ? plan.start.dir + '/' : '') + plan.start.base);
-          if (plan.cd) note.push('CD 이미지 ' + plan.cd.out);
+          if (plan.cd) note.push('CD 이미지 ' + ((plan.mount && plan.mount.path) || plan.cd.out) +
+                                 (plan.mount && plan.mount.kind === 'raw' ? ' (트랙 파일 직접)' : ''));
           var bare = !plan.start && !plan.cd;
           if (!plan.start) note.push(bare ? '시작 파일 없음 · dir만' : 'CD만 찾음 · d: 에서 dir');
           /* the conf is short and is the only way to see what the core was told */
@@ -1689,6 +1929,9 @@
       unzipBigInPage(UNZIP_LOCAL);
       watchCanvas(0);
       watchEmuError(seq);
+      if (rom.size > 64 * 1024 * 1024) {
+        bootStep('롬 데이터 준비 중… ' + Math.round(rom.size / 1048576) + 'MB · 코어와 롬을 옮기는 단계입니다 (1~2분)');
+      }
     }).catch(function (e) {
       bootFail('에뮬레이터를 불러오지 못했습니다', (e && e.message) || '네트워크를 확인해 주세요');
     });
@@ -1749,7 +1992,15 @@
     try { txt = new TextDecoder('latin1').decode(M.FS.readFile('/PA_CD.LOG')); } catch (e) { return; }
     txt = String(txt || '');
     if (!txt) return;
+    /* the log's own verdict decides, not an error line left by a first attempt
+       that the second mount repaired (v1.34 — the readability test runs once,
+       after every attempt, so exactly one PA-CD-OK or PA-CD-FAIL is in there) */
+    var ok = /PA-CD-OK/i.test(txt);
     var bad = CD_ERR.exec(txt);
+    if (ok) {
+      try { console.info('[PA] CD 마운트 OK · 로그', txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
+      return;
+    }
     if (bad) {
       if ((tries || 0) < 1) { setTimeout(function () { cdCheck((tries || 0) + 1); }, 3500); return; }
       try { console.warn('[PA] CD 마운트 실패', txt.replace(/\r\n/g, ' | ')); } catch (e) {}
@@ -1757,10 +2008,9 @@
           ' · 게임이 CD를 찾고 있다면 CD 이미지가 들어 있는 zip으로 다시 시도해 주세요', true);
       return;
     }
-    /* no error named: MSCDEX / a mounted drive / a readable root all mean the
-       disc is there — and a probe that merely found nothing is not evidence. */
-    var ok = /MSCDEX installed|Drive D is mounted|PA-CD-OK/i.test(txt);
-    try { console.info('[PA] CD 마운트 ' + (ok ? 'OK' : '확인 불가') + ' · 로그',
+    /* no error named and no verdict line: say what the log has, without calling
+       it a failure (a mount that only says MSCDEX installed is not evidence) */
+    try { console.info('[PA] CD 마운트 확인 불가 · 로그',
                        txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
   }
 
