@@ -1,4 +1,4 @@
-/* PIXEL ARCHIVE v1.34 — play-threads: DOS · PSP player.
+/* PIXEL ARCHIVE v1.34b — play-threads: DOS · PSP player.
    Runs as its own top-level page so coi-serviceworker can hand it COOP/COEP and
    SharedArrayBuffer becomes available: dosbox_pure and ppsspp are thread-only
    cores and cannot start inside the normal home page (GitHub Pages sends no
@@ -613,11 +613,11 @@
 
   function unzipBigInPage(limit, tries) {
     var Real = window.EJS_COMPRESSION;
+    if (Real && Real.__paLocal) return true;
     if (!Real) {
-      if ((tries || 0) < 20) setTimeout(function () { unzipBigInPage(limit, (tries || 0) + 1); }, 250);
+      if ((tries || 0) < 100) setTimeout(function () { unzipBigInPage(limit, (tries || 0) + 1); }, 250);
       return false;
     }
-    if (Real.__paLocal) return true;
     function Patched(ejs) { this._real = new Real(ejs); this._ejs = ejs; }
     Patched.prototype.isCompressed = function (b) { return this._real.isCompressed(b); };
     Patched.prototype.decompress = function (data, textCb, fileCb) {
@@ -660,8 +660,31 @@
       });
     };
     Patched.__paLocal = true;
+    Patched.__paReal = Real;
     window.EJS_COMPRESSION = Patched;
     return true;
+  }
+
+  /* v1.34b — on the live site a 470MB pack still went to the runtime's worker and
+     died with "Data cannot be cloned, out of memory": the wrapper above was
+     installed by polling for EJS_COMPRESSION, and on a cold load the runtime's
+     script can finish later than that poll (it gave up after 5s). So the hook is
+     also put on the instance's own checkCompression, which runs immediately
+     before the class is used — the wrapper is then certain to be in place. */
+  function hookCompression(limit, tries) {
+    var emu = null;
+    try { emu = window.EJS_emulator; } catch (e) { emu = null; }
+    if (emu && typeof emu.checkCompression === 'function' && !emu.__paHook) {
+      var orig = emu.checkCompression;
+      emu.checkCompression = function (data, msg, cb) {
+        try { unzipBigInPage(limit); } catch (e) {}
+        return orig.call(emu, data, msg, cb);
+      };
+      emu.__paHook = true;
+    }
+    if (unzipBigInPage(limit)) return true;
+    if ((tries || 0) < 240) setTimeout(function () { hookCompression(limit, (tries || 0) + 1); }, 250);
+    return false;
   }
 
   /* v1.29 — a CRC taken in 8MB pieces, so a 700MB file never has to sit in the
@@ -1926,7 +1949,7 @@
     }, wait);
 
     loadScript(CDN + 'loader.js').then(function () {
-      unzipBigInPage(UNZIP_LOCAL);
+      hookCompression(UNZIP_LOCAL);
       watchCanvas(0);
       watchEmuError(seq);
       if (rom.size > 64 * 1024 * 1024) {
