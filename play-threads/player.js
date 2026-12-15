@@ -1868,6 +1868,57 @@
     }).catch(function () { return rom; });
   }
 
+  /* ---------------- v1.35 — stream the rom straight into the core ----------------
+     The archive is never read into an ArrayBuffer: pa-stream-v135.js reads it off
+     the disk the browser already keeps it on, inflates one entry at a time and
+     writes the bytes into the core's filesystem in 4MB pieces. That is the whole
+     fix for the 600~700MB packs, which used to sit in memory twice (archive +
+     unpacked tree) and then a third time while being cloned into a worker.
+     downloadRom is wrapped on the class before the first instance finishes
+     loading, so EmulatorJS never reaches its own fetch/unzip path. If pa-stream
+     cannot read an archive (7z, zip64, damaged header) it says so and hands the
+     job back to EJS unchanged. */
+  var STREAM_OFF = /[?&]pa=off\b/.test(location.search);
+  function hookStream(h) {
+    if (STREAM_OFF) return;
+    window.PA_HOOK = h;
+    var tries = 0;
+    (function look() {
+      var emu = window.EJS_emulator;
+      if (!emu) { if (++tries < 3000) setTimeout(look, 10); return; }
+      var P = emu.constructor && emu.constructor.prototype;
+      if (!P || P.__paStream) return;
+      P.__paStream = true;
+      var orig = P.downloadRom;
+      P.downloadRom = function () {
+        var self = this, cur = window.PA_HOOK;
+        if (!cur || cur.used || !cur.blob || !window.PA_STREAM || !self.gameManager || !self.gameManager.FS) {
+          return orig.call(self);
+        }
+        cur.used = true;
+        return window.PA_STREAM.mount(self, cur.blob, {
+          name: cur.name,
+          onStage: function (t) { if (cur.onStage) cur.onStage(t); },
+          onProgress: function (n, tot) { if (cur.onProgress) cur.onProgress(n, tot); }
+        }).then(function (r) {
+          if (r && r.fallback) {
+            console.info('[PA] stream → EJS (' + r.fallback + ')');
+            cur.blob = null;
+            return orig.call(self);
+          }
+          self.fileName = r.fileName;
+          try { self.config.gameUrl = 'game'; } catch (e) {}
+          bootStep('롬을 코어에 넣었습니다 · 코어 부팅 중…');
+          return null;
+        }).catch(function (err) {
+          console.info('[PA] stream 실패 → EJS', (err && err.message) || err);
+          cur.blob = null;
+          return orig.call(self);
+        });
+      };
+    })();
+  }
+
   /* ---------------- emulator ---------------- */
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -1948,6 +1999,11 @@
       }
     }, wait);
 
+    hookStream({
+      blob: rom.blob, name: fileName,
+      onStage: function (t) { bootStep(t); },
+      onProgress: function (n, tot) { if (tot > 8 * 1048576) bootStep('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * n / tot)) + '% · ' + Math.round(tot / 1048576) + 'MB'); }
+    });
     loadScript(CDN + 'loader.js').then(function () {
       hookCompression(UNZIP_LOCAL);
       watchCanvas(0);

@@ -1,0 +1,504 @@
+/* PIXEL ARCHIVE v1.35 — pa-stream: the rom is read from the disk where the browser
+   already keeps it, and only the bytes the core asks for pass through the page.
+   ---------------------------------------------------------------------------
+   Why this exists
+   EmulatorJS hands a game archive to a worker to unzip it, so the whole file is
+   first pulled into an ArrayBuffer, then structured-cloned into that worker, then
+   every entry is posted back. On a 470MB DOS pack that is the file held three
+   times at once (measured: ~950MB above an idle page) and past a few hundred
+   megabytes the browser refuses the clone outright ("Data cannot be cloned, out
+   of memory"). v1.29–v1.34 unpacked the big archives in the page instead; the
+   archive itself was still fully read into memory.
+
+   This module never makes that array. It reads the archive in 4MB slices
+   (blob.slice → the bytes stay on disk, never in the JS heap), inflates each
+   entry as a stream (DecompressionStream) and writes it into the core's
+   filesystem in 4MB pieces, so the page's peak is a handful of megabytes no
+   matter how big the disc is. The only full-size copy left is the one the core
+   itself needs to run the game.
+
+   A real Emscripten WORKERFS mount was measured first and is not possible here:
+   the EJS core bundles carry no WORKERFS/FileReaderSync and their createLazyFile
+   throws on the main thread ("Cannot do synchronous binary XHRs outside
+   webworkers"), and Chromium refuses responseType='arraybuffer' on a synchronous
+   XHR from a document. So a lazy filesystem cannot be mounted into these cores;
+   the archive has to be streamed into their MEMFS in one pass, which is what this
+   file does.
+
+   OPFS (Origin Private File System) is used as the staging store for big picks:
+   the picked file is written to the browser's own disk storage in 4MB chunks
+   (a worker with a SyncAccessHandle, so nothing is buffered in the page), and the
+   rest of the pipeline reads from there. Previous staged packs are deleted before
+   a new one is written, and one session never leaves more than one pack behind.
+
+   Public:  PA_STREAM.mount(ejs, blob, opts) -> Promise<fileName>
+            PA_STREAM.purge()                -> Promise
+            PA_STREAM.stats()                -> last run's counters
+*/
+(function () {
+  'use strict';
+
+  var VERSION = '135';
+  var SLICE = 4 * 1024 * 1024;        /* how much is read from disk at a time */
+  var WRITE = 4 * 1024 * 1024;        /* how much is handed to the core FS at a time */
+  var STAGE_MIN = 32 * 1024 * 1024;   /* picks this big are staged in OPFS first */
+  var STAGE_DIR = 'pa-stage';
+  var HAS_DECOMP = (typeof DecompressionStream === 'function');
+  var HAS_OPFS = !!(navigator.storage && navigator.storage.getDirectory);
+
+  var SID = (function () {
+    try {
+      var s = sessionStorage.getItem('pa-stage-sid');
+      if (!s) { s = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); sessionStorage.setItem('pa-stage-sid', s); }
+      return s;
+    } catch (e) { return 's' + Math.random().toString(36).slice(2, 8); }
+  })();
+  var last = { bytes: 0, ms: 0, staged: false, entries: 0, ms: 0 };
+  var worker = null, workerSeq = 0, workerWait = {};
+
+  function now() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  function ext(n) { var m = /\.([a-z0-9]{1,5})$/i.exec(String(n || '')); return m ? m[1].toLowerCase() : ''; }
+  function base(n) { return String(n || 'game').replace(/\.[a-z0-9]{1,5}$/i, '') || 'game'; }
+  function latin1(u8) { var s = '', i; for (i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return s; }
+  function u32(dv, p) { return dv.getUint32(p, true) >>> 0; }
+
+  /* ---------------------------------------------------------------- sources */
+  /* A source is anything that can hand back a byte range as a stream/Uint8Array:
+     the picked File itself (no copy — the browser reads it off disk) or the copy
+     staged in OPFS. */
+  function wrapBlob(blob) {
+    return {
+      size: blob.size,
+      durable: false,
+      name: blob.name || 'game',
+      read: function (off, len) {
+        var end = Math.min(off + len, blob.size);
+        if (end <= off) return Promise.resolve(new Uint8Array(0));
+        return blob.slice(off, end).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+      },
+      stream: function (off, len) {
+        var end = Math.min(off + len, blob.size);
+        if (blob.stream) return blob.slice(off, end).stream();
+        return new ReadableStream({
+          start: function (c) {
+            blob.slice(off, end).arrayBuffer().then(function (b) { c.enqueue(new Uint8Array(b)); c.close(); },
+              function (e) { c.error(e); });
+          }
+        });
+      },
+      close: function () {}
+    };
+  }
+
+  function workerOnce() {
+    if (worker) return worker;
+    var src = 'self.onmessage=async function(e){var d=e.data;var w=self;try{'
+      + 'var root=await navigator.storage.getDirectory();'
+      + 'var dir=await root.getDirectoryHandle(d.dir,{create:true});'
+      + 'if(d.cmd==="open"){var fh=await dir.getFileHandle(d.name,{create:true});'
+      + 'var ah=await fh.createSyncAccessHandle();ah.truncate(0);w.ah=ah;w.pos=0;w.postMessage({id:d.id,ok:true});}'
+      + 'else if(d.cmd==="write"){w.ah.write(new Uint8Array(d.buf),{at:w.pos});w.pos+=d.buf.byteLength;w.postMessage({id:d.id,ok:true});}'
+      + 'else if(d.cmd==="close"){w.ah.flush();w.ah.close();w.postMessage({id:d.id,ok:true});}'
+      + 'else if(d.cmd==="list"){var out=[];for await (var h of dir.values()){out.push(h.name);}w.postMessage({id:d.id,ok:true,names:out});}'
+      + 'else if(d.cmd==="del"){try{await dir.removeEntry(d.name);}catch(x){}w.postMessage({id:d.id,ok:true});}'
+      + '}catch(err){w.postMessage({id:d.id,ok:false,err:String(err&&err.message||err)});}};';
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    worker.onmessage = function (e) {
+      var d = e.data || {}, w = workerWait[d.id];
+      if (!w) return;
+      delete workerWait[d.id];
+      if (d.ok) w.res(d); else w.rej(new Error(d.err || 'OPFS 오류'));
+    };
+    return worker;
+  }
+  function call(msg, transfer) {
+    var w = workerOnce(), id = ++workerSeq;
+    return new Promise(function (res, rej) {
+      workerWait[id] = { res: res, rej: rej };
+      msg.id = id; msg.dir = STAGE_DIR;
+      try { w.postMessage(msg, transfer || []); } catch (e) { delete workerWait[id]; rej(e); }
+    });
+  }
+
+  function opfsDir() { return navigator.storage.getDirectory().then(function (r) { return r.getDirectoryHandle(STAGE_DIR, { create: true }); }); }
+
+  /* delete every staged pack that this page session did not write */
+  function purge() {
+    if (!HAS_OPFS) return Promise.resolve();
+    return opfsDir().then(function (dir) {
+      return dir.keys ? new Promise(function (res) {
+        var it = dir.keys(), step = function () {
+          it.next().then(function (r) {
+            if (r.done) return res();
+            var n = r.value;
+            if (n.indexOf(SID) !== 0) { dir.removeEntry(n).catch(function () {}).then(step); } else step();
+          }, function () { res(); });
+        };
+        step();
+      }) : Promise.resolve();
+    }).catch(function () {});
+  }
+
+  /* this session's own previous pack: one game at a time, never two copies */
+  function purgeOwn() {
+    if (!HAS_OPFS) return Promise.resolve();
+    return opfsDir().then(function (dir) {
+      if (!dir.keys) return;
+      return new Promise(function (res) {
+        var it = dir.keys(), step = function () {
+          it.next().then(function (r) {
+            if (r.done) return res();
+            var n = r.value;
+            if (n.indexOf(SID) === 0) { dir.removeEntry(n).catch(function () {}).then(step); } else step();
+          }, function () { res(); });
+        };
+        step();
+      });
+    }).catch(function () {});
+  }
+
+  function roomFor(size) {
+    if (!navigator.storage || !navigator.storage.estimate) return Promise.resolve(true);
+    return navigator.storage.estimate().then(function (e) {
+      var free = (e.quota || 0) - (e.usage || 0);
+      return free > size * 1.4;
+    }).catch(function () { return true; });
+  }
+
+  /* write the picked file to the browser's own storage, 4MB at a time */
+  function stageBlob(blob, name, onBytes) {
+    var id = SID + '-' + Date.now().toString(36) + '-' + String(name).replace(/[^\w.\-]+/g, '_').slice(-40);
+    var t0 = now(), sent = 0;
+    return call({ cmd: 'open', name: id }).then(function () {
+      return new Promise(function (resolve, reject) {
+      (function next(off) {
+        if (off >= blob.size) return resolve();
+        blob.slice(off, Math.min(off + SLICE, blob.size)).arrayBuffer().then(function (buf) {
+          return call({ cmd: 'write', buf: buf }, [buf]).then(function () {
+            sent += Math.min(SLICE, blob.size - off);
+            if (onBytes) onBytes(sent, blob.size);
+            next(off + SLICE);
+          });
+        }).catch(reject);
+      })(0);
+      });
+    }).then(function () {
+      return call({ cmd: 'close' });
+    }).then(function () {
+      return opfsDir().then(function (dir) { return dir.getFileHandle(id); });
+    }).then(function (fh) { return fh.getFile(); }).then(function (file) {
+      last.staged = true;
+      last.ms = Math.round(now() - t0);
+      return {
+        size: file.size,
+        durable: true,
+        name: name,
+        id: id,
+        read: function (off, len) {
+          var end = Math.min(off + len, file.size);
+          if (end <= off) return Promise.resolve(new Uint8Array(0));
+          return file.slice(off, end).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+        },
+        stream: function (off, len) {
+          var end = Math.min(off + len, file.size);
+          if (file.stream) return file.slice(off, end).stream();
+          return wrapBlob(file).stream(off, len);
+        },
+        close: function () { call({ cmd: 'del', name: id }).catch(function () {}); }
+      };
+    });
+  }
+
+  function stageOpen(name) { return call({ cmd: 'open', name: name }); }
+
+  /* --------------------------------------------------------------- zip index */
+  function zipIndex(src) {
+    var tail = Math.min(src.size, 66560);
+    return src.read(src.size - tail, tail).then(function (t) {
+      var dv = new DataView(t.buffer, t.byteOffset, t.byteLength), eocd = -1, i;
+      for (i = t.length - 22; i >= 0 && i >= t.length - 66560; i--) {
+        if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      }
+      if (eocd < 0) return { fail: 'zip 아님' };
+      var count = dv.getUint16(eocd + 10, true), cdSize = u32(dv, eocd + 12), cdOff = u32(dv, eocd + 16);
+      if (count === 0xffff || cdOff === 0xffffffff) return { fail: 'zip64' };
+      if (!count) return { fail: '빈 zip' };
+      return src.read(cdOff, cdSize).then(function (cd) {
+        var d = new DataView(cd.buffer, cd.byteOffset, cd.byteLength), p = 0, list = [];
+        while (p + 46 <= cd.length) {
+          if (d.getUint32(p, true) !== 0x02014b50) break;
+          var flags = d.getUint16(p + 8, true), method = d.getUint16(p + 10, true);
+          var crc = d.getUint32(p + 16, true), csize = u32(d, p + 20), usize = u32(d, p + 24);
+          var nl = d.getUint16(p + 28, true), el = d.getUint16(p + 30, true), cl = d.getUint16(p + 32, true);
+          var lho = u32(d, p + 42, true);
+          var nb = cd.subarray(p + 46, p + 46 + nl);
+          var name = '';
+          try {
+            name = new TextDecoder('utf-8', { fatal: !!(flags & 0x0800) || false }).decode(nb);
+          } catch (e) { name = latin1(nb); }
+          if (!(flags & 0x0800)) {
+            /* names that are not valid utf-8 are cp949 on Korean packs: try it */
+            try {
+              var u = new TextDecoder('utf-8', { fatal: true }).decode(nb);
+              name = u;
+            } catch (e2) {
+              try { name = new TextDecoder('euc-kr').decode(nb); } catch (e3) { name = latin1(nb); }
+            }
+          }
+          if (method !== 0 && method !== 8) return { fail: '압축방식 ' + method };
+          if (csize === 0xffffffff || usize === 0xffffffff) return { fail: 'zip64' };
+          list.push({ name: name, method: method, crc: crc, csize: csize, usize: usize, lho: lho });
+          p += 46 + nl + el + cl;
+        }
+        return { entries: list };
+      });
+    });
+  }
+
+  /* the local header says where an entry's data really starts */
+  function dataStart(src, e) {
+    return src.read(e.lho, 30).then(function (h) {
+      if (h.length < 30 || !(h[0] === 0x50 && h[1] === 0x4b && h[2] === 0x03 && h[3] === 0x04)) throw new Error('지역 헤더 오류');
+      var nlen = h[26] | (h[27] << 8), xlen = h[28] | (h[29] << 8);
+      e.dataOff = e.lho + 30 + nlen + xlen;
+      return e;
+    });
+  }
+
+  function entryStream(src, e) {
+    var raw = src.stream(e.dataOff, e.csize);
+    if (e.method === 0) return raw;
+    return raw.pipeThrough(new DecompressionStream('deflate-raw'));
+  }
+
+  /* ------------------------------------------------------------------- FS io */
+  function mkdirp(FS, path) {
+    var parts = String(path).split('/'), cur = '', i;
+    for (i = 0; i < parts.length - 1; i++) {
+      if (!parts[i]) continue;
+      cur += '/' + parts[i];
+      try { if (!FS.analyzePath(cur).exists) FS.mkdir(cur); } catch (e) {}
+    }
+  }
+
+  var WBUF = null;
+  function writeStream(FS, path, stream, onBytes) {
+    mkdirp(FS, path);
+    var st = null;
+    try { st = FS.open(path, 'w'); } catch (e) { return Promise.reject(e); }
+    var reader = stream.getReader ? stream.getReader() : null;
+    if (!WBUF) WBUF = new Uint8Array(WRITE);
+    var buf = WBUF, fill = 0, pos = 0;
+    if (!reader) { try { FS.close(st); } catch (x) {} return Promise.reject(new Error('스트림 없음')); }
+    function flush() {
+      if (!fill) return;
+      try { FS.write(st, buf, 0, fill, pos); } catch (e) { throw e; }
+      pos += fill; fill = 0;
+      if (onBytes) onBytes(pos);
+    }
+    return new Promise(function (resolve, reject) {
+      (function pump() {
+        reader.read().then(function (r) {
+          if (r.done) {
+            try { flush(); FS.close(st); } catch (e) { return reject(e); }
+            return resolve(pos);
+          }
+          var v = r.value, off = 0;
+          try {
+            while (off < v.length) {
+              var n = Math.min(WRITE - fill, v.length - off);
+              buf.set(v.subarray(off, off + n), fill);
+              fill += n; off += n;
+              if (fill === WRITE) flush();
+            }
+          } catch (e) { try { FS.close(st); } catch (x) {} return reject(e); }
+          setTimeout(pump, 0);   /* hand the thread back so the progress line paints */
+        }, function (e) { try { FS.close(st); } catch (x) {} reject(e); });
+      })();
+    });
+  }
+
+  function writeBytes(FS, path, bytes) {
+    mkdirp(FS, path);
+    try { FS.writeFile(path, bytes); } catch (e) { throw e; }
+  }
+
+  /* copy one source range into a file in the core FS, 4MB at a time */
+  function copyTo(FS, path, src, from, len, onBytes) {
+    mkdirp(FS, path);
+    var st = null;
+    try { st = FS.open(path, 'w'); } catch (e) { return Promise.reject(e); }
+    var off = 0;
+    return new Promise(function (resolve, reject) {
+      (function step() {
+        if (off >= len) { try { FS.close(st); } catch (e) {} return resolve(off); }
+        var n = Math.min(SLICE, len - off);
+        src.read(from + off, n).then(function (b) {
+          try { FS.write(st, b, 0, b.length, off); } catch (e) { try { FS.close(st); } catch (x) {} return reject(e); }
+          off += b.length;
+          if (onBytes) onBytes(off);
+          setTimeout(step, 0);
+        }).catch(function (e) { try { FS.close(st); } catch (x) {} reject(e); });
+      })();
+    });
+  }
+
+  /* ------------------------------------------------------------- which file */
+  /* the same pick EmulatorJS makes once it has unpacked the archive */
+  function pickFile(ejs, names) {
+    var exts = ejs.extensions || [];
+    function sup(e) { return exts.indexOf(e) >= 0; }
+    var iso = null, supported = null, cue = null, sel = null;
+    names.forEach(function (n) {
+      var e = ext(n);
+      if (supported === null && sup(e)) supported = n;
+      if (iso === null && ['iso', 'cso', 'chd', 'elf'].indexOf(e) >= 0) iso = n;
+      if (['cue', 'ccd', 'toc', 'm3u'].indexOf(e) >= 0) {
+        if (ejs.getCore() === 'psx') {
+          if (sel !== 'm3u') { if (cue === null || e === 'm3u') { cue = n; sel = e; } }
+        } else if (['cue', 'ccd'].indexOf(sel) < 0) {
+          if (cue === null || ['cue', 'ccd'].indexOf(e) >= 0) { cue = n; sel = e; }
+        }
+      }
+    });
+    var out = supported !== null ? supported : names[0];
+    if (iso !== null && (sup('iso') || sup('cso') || sup('chd') || sup('elf'))) out = iso;
+    else if (sup('cue') || sup('ccd') || sup('toc') || sup('m3u')) {
+      if (cue !== null) out = cue;
+      else {
+        var noCue = ejs.config.disableCue;
+        if (noCue === undefined) noCue = ['pcsx_rearmed', 'genesis_plus_gx', 'picodrive', 'mednafen_pce', 'smsplus',
+          'vice_x64', 'vice_x64sc', 'vice_x128', 'vice_xvic', 'vice_xplus4', 'vice_xpet', 'puae'].indexOf(ejs.getCore()) >= 0;
+        if (!noCue) {
+          try { out = ejs.gameManager.createCueFile(names); } catch (e) { out = cue || out; }
+        }
+      }
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ public */
+  function looksZip(src, name) {
+    var e = ext(name);
+    if (e === 'zip' || e === 'dosz') return Promise.resolve(true);
+    if (['7z', 'rar', 'gz', 'tgz', 'chd', 'iso', 'bin', 'cue', 'cso', 'pbp', 'img', 'mds', 'ccd', 'nes', 'sfc', 'smc', 'gba', 'md', 'gen', 'pce', 'ws', 'wsc', 'ngp', 'ngc', 'gb', 'gbc', 'z64', 'n64', 'v64', 'sms', 'gg', 'rom', 'dsk', 'cas', 'm3u'].indexOf(e) >= 0) return Promise.resolve(false);
+    return src.read(0, 4).then(function (b) {
+      return !!(b.length === 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04);
+    }).catch(function () { return false; });
+  }
+
+  /* v1.35 — a File the user picked is already held on disk by the browser (a
+     slice reads those bytes without them entering the JS heap), so copying it to
+     OPFS first would only add seconds: measured 3.3s for a 470MB pack, with the
+     same peak memory. OPFS is used when the huge blob is one this page built in
+     memory instead, and `?pa=stage` forces it for a comparison run. */
+  var FORCE_STAGE = /[?&]pa=stage\b/.test(location.search);
+  function prepare(blob, opts) {
+    var durable = FORCE_STAGE || !(typeof File === 'function' && blob instanceof File);
+    var want = (blob.size >= STAGE_MIN) && HAS_OPFS && durable && opts.stage !== false;
+    if (!want) return Promise.resolve(wrapBlob(blob));
+    return roomFor(blob.size).then(function (ok) {
+      if (!ok) return wrapBlob(blob);
+      return purge()
+        .then(function () { return purgeOwn(); })
+        .then(function () {
+          return stageBlob(blob, opts.name || blob.name || 'game', opts.onBytes);
+        })
+        .catch(function () { return wrapBlob(blob); });
+    });
+  }
+
+  /**
+   * Write the whole game into the emulator's filesystem without ever holding it
+   * in memory, then hand EmulatorJS the file name to boot.
+   * opts: { name, onStage(text), onProgress(written,total,note) }
+   */
+  function mount(ejs, blob, opts) {
+    opts = opts || {};
+    if (!ejs || !blob) return Promise.reject(new Error('롬 데이터 없음'));
+    var FS = ejs.gameManager && ejs.gameManager.FS;
+    if (!FS) return Promise.reject(new Error('코어 파일시스템 없음'));
+    if (!HAS_DECOMP) return Promise.reject(new Error('이 브라우저에는 DecompressionStream 이 없습니다'));
+    if (blob.size > 0x7fffffff) return Promise.reject(new Error('2GB 넘는 파일은 지원하지 않습니다'));
+
+    var name = opts.name || blob.name || 'game';
+    var t0 = now(), wrote = 0, total = 0;
+    var note = function (t) { if (opts.onStage) try { opts.onStage(t); } catch (e) {} };
+    var prog = function (n) {
+      if (opts.onProgress) try { opts.onProgress(n, total || blob.size, name); } catch (e) {}
+    };
+
+    return prepare(blob, { name: name, onBytes: function (n) {
+        if (opts.onStage) try { opts.onStage('브라우저 저장소에 옮기는 중… ' + Math.min(99, Math.round(100 * n / (blob.size || 1))) + '%'); } catch (e) {}
+      } })
+      .then(function (src) {
+        return looksZip(src, name).then(function (isZip) {
+          var arcade = (function () { try { var g = ejs.getCore(true); return g === 'arcade' || g === 'mame'; } catch (e) { return false; } })();
+          if (!isZip || arcade) {
+            /* a single image (or the romset zip an arcade core opens itself) */
+            var fn = '';
+            try { fn = ejs.getBaseFileName(true) || name; } catch (e) { fn = name; }
+            if (!/\.[a-z0-9]{1,5}$/i.test(fn)) fn = name;
+            total = src.size;
+            note('롬을 코어에 넣는 중… 0%');
+            return copyTo(FS, '/' + fn, src, 0, src.size, function (n) {
+              prog(n);
+              if (opts.onStage && (n % (SLICE * 4) < SLICE)) note('롬을 코어에 넣는 중… ' + Math.min(99, Math.round(100 * n / src.size)) + ' %');
+            }).then(function () { return fn; });
+          }
+          return zipIndex(src).then(function (idx) {
+            if (!idx || idx.fail) return { fallback: idx && idx.fail };
+            var jobs = idx.entries.filter(function (e) {
+              if (!e.name || /\/$/.test(e.name)) return false;
+              if (/^__MACOSX\//i.test(e.name)) return false;
+              var bn = e.name.split('/').pop();
+              return bn.charAt(0) !== '.';
+            });
+            /* every entry has to go in: a parent set, a BIOS inside the pack and
+               the CD's own tracks are all opened by the core by name */
+            total = 0;
+            jobs.forEach(function (e) { total += e.usize || e.csize; });
+            var made = [], i = 0;
+            function step() {
+              if (i >= jobs.length) return Promise.resolve();
+              var e = jobs[i++];
+              var path = '/' + e.name.replace(/^\/+/, '');
+              if (e.name.slice(-1) === '/') return step();
+              return dataStart(src, e).then(function () {
+                return writeStream(FS, path, entryStream(src, e), function (n) {
+                  wrote += n;
+                  prog(wrote);
+                  if (opts.onStage && i % 3 === 1) note('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * wrote / (total || 1))) + '% · ' + (total > 1048576 ? Math.round(total / 1048576) + 'MB' : ''));
+                });
+              }).then(function () {
+                made.push(e.name.replace(/^\/+/, ''));
+                return new Promise(function (r) { setTimeout(r, 0); }).then(step);
+              });
+            }
+            return step().then(function () {
+              if (!made.length) return { fallback: '빈 압축' };
+              var fn = '';
+              try { fn = pickFile(ejs, made) || made[0]; } catch (e) { fn = made[0]; }
+              last.entries = made.length;
+              return fn;
+            });
+          });
+        });
+      })
+      .then(function (res) {
+        if (res && res.fallback) return { fallback: res.fallback };
+        last.bytes = wrote; last.ms = last.ms || Math.round(now() - t0);
+        return { fileName: res };
+      });
+  }
+
+  window.PA_STREAM = {
+    version: VERSION,
+    mount: mount,
+    purge: purge,
+    stageBlob: stageBlob,
+    source: wrapBlob,
+    stats: function () { return { version: VERSION, sid: SID, staged: last.staged, stageMs: last.ms, entries: last.entries, opfs: HAS_OPFS }; }
+  };
+})();
