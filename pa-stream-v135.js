@@ -38,7 +38,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '135';
+  var VERSION = '136b';
   var SLICE = 4 * 1024 * 1024;        /* how much is read from disk at a time */
   var WRITE = 4 * 1024 * 1024;        /* how much is handed to the core FS at a time */
   var STAGE_MIN = 32 * 1024 * 1024;   /* picks this big are staged in OPFS first */
@@ -290,6 +290,7 @@
     var reader = stream.getReader ? stream.getReader() : null;
     if (!WBUF) WBUF = new Uint8Array(WRITE);
     var buf = WBUF, fill = 0, pos = 0;
+    var lastYield = now();   /* v1.36b — yield by time, not once per chunk */
     if (!reader) { try { FS.close(st); } catch (x) {} return Promise.reject(new Error('스트림 없음')); }
     function flush() {
       if (!fill) return;
@@ -313,7 +314,12 @@
               if (fill === WRITE) flush();
             }
           } catch (e) { try { FS.close(st); } catch (x) {} return reject(e); }
-          setTimeout(pump, 0);   /* hand the thread back so the progress line paints */
+          /* v1.36b — a setTimeout(0) per 16~64KB chunk was clamped to >=4ms and
+             added tens of seconds on a 500MB pack. Give the thread back only
+             after 30ms of work so the progress line still paints. */
+          var t = now();
+          if (t - lastYield >= 30) { lastYield = t; setTimeout(pump, 0); }
+          else pump();
         }, function (e) { try { FS.close(st); } catch (x) {} reject(e); });
       })();
     });
@@ -329,7 +335,7 @@
     mkdirp(FS, path);
     var st = null;
     try { st = FS.open(path, 'w'); } catch (e) { return Promise.reject(e); }
-    var off = 0;
+    var off = 0, lastYield = now();
     return new Promise(function (resolve, reject) {
       (function step() {
         if (off >= len) { try { FS.close(st); } catch (e) {} return resolve(off); }
@@ -338,7 +344,9 @@
           try { FS.write(st, b, 0, b.length, off); } catch (e) { try { FS.close(st); } catch (x) {} return reject(e); }
           off += b.length;
           if (onBytes) onBytes(off);
-          setTimeout(step, 0);
+          var t = now();
+          if (t - lastYield >= 30) { lastYield = t; setTimeout(step, 0); }
+          else step();
         }).catch(function (e) { try { FS.close(st); } catch (x) {} reject(e); });
       })();
     });
@@ -423,7 +431,7 @@
     if (blob.size > 0x7fffffff) return Promise.reject(new Error('2GB 넘는 파일은 지원하지 않습니다'));
 
     var name = opts.name || blob.name || 'game';
-    var t0 = now(), wrote = 0, total = 0;
+    var t0 = now(), wrote = 0, total = 0, lastYield = now(), lastUi = 0;
     var note = function (t) { if (opts.onStage) try { opts.onStage(t); } catch (e) {} };
     var prog = function (n) {
       if (opts.onProgress) try { opts.onProgress(n, total || blob.size, name); } catch (e) {}
@@ -441,10 +449,17 @@
             try { fn = ejs.getBaseFileName(true) || name; } catch (e) { fn = name; }
             if (!/\.[a-z0-9]{1,5}$/i.test(fn)) fn = name;
             total = src.size;
+            lastUi = 0;
             note('롬을 코어에 넣는 중… 0%');
             return copyTo(FS, '/' + fn, src, 0, src.size, function (n) {
               prog(n);
-              if (opts.onStage && (n % (SLICE * 4) < SLICE)) note('롬을 코어에 넣는 중… ' + Math.min(99, Math.round(100 * n / src.size)) + ' %');
+              if (opts.onStage) {
+                var tn = now();
+                if (tn - lastUi >= 120) {
+                  lastUi = tn;
+                  note('롬을 코어에 넣는 중… ' + Math.min(99, Math.round(100 * n / src.size)) + ' %');
+                }
+              }
             }).then(function () { return fn; });
           }
           return zipIndex(src).then(function (idx) {
@@ -460,20 +475,35 @@
             total = 0;
             jobs.forEach(function (e) { total += e.usize || e.csize; });
             var made = [], i = 0;
+            lastYield = now(); lastUi = 0;
             function step() {
               if (i >= jobs.length) return Promise.resolve();
               var e = jobs[i++];
               var path = '/' + e.name.replace(/^\/+/, '');
               if (e.name.slice(-1) === '/') return step();
+              /* v1.36b — onBytes(n) is the byte count inside THIS file, not the
+                 new bytes. Keep the running base and add n, or a 4MB+8MB+12MB…
+                 sum raced to 99% early on a large first entry. */
+              var fileBase = wrote;
               return dataStart(src, e).then(function () {
                 return writeStream(FS, path, entryStream(src, e), function (n) {
-                  wrote += n;
-                  prog(wrote);
-                  if (opts.onStage && i % 3 === 1) note('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * wrote / (total || 1))) + '% · ' + (total > 1048576 ? Math.round(total / 1048576) + 'MB' : ''));
+                  var cur = fileBase + n;
+                  prog(cur);
+                  if (opts.onStage) {
+                    var tn = now();
+                    if (tn - lastUi >= 120) {
+                      lastUi = tn;
+                      note('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * cur / (total || 1))) + '%' + (total > 1048576 ? ' · ' + Math.round(total / 1048576) + 'MB' : ''));
+                    }
+                  }
                 });
-              }).then(function () {
+              }).then(function (writtenBytes) {
+                wrote = fileBase + writtenBytes;
+                prog(wrote);
                 made.push(e.name.replace(/^\/+/, ''));
-                return new Promise(function (r) { setTimeout(r, 0); }).then(step);
+                var ty = now();
+                if (ty - lastYield >= 30) { lastYield = ty; return new Promise(function (r) { setTimeout(r, 0); }).then(step); }
+                return step();
               });
             }
             return step().then(function () {
