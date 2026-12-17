@@ -1189,33 +1189,44 @@
     });
   }
 
-  /* where each entry's compressed bytes start (local header name/extra lengths)
-     v1.25: eight lanes instead of one promise per entry (a 640MB pack can hold
-     thousands, and thousands of parallel 30-byte reads is what stalls a phone),
-     and a header that will not read marks that entry instead of failing the lot. */
-  function localOffsets(blob, entries) {
-    var i = 0;
-    function one(e) {
-      e.dataOff = null;
-      return sliceBuf(blob, e.lho, e.lho + 30).then(function (b) {
-        var dv = new DataView(b);
-        if (dv.getUint32(0, true) !== 0x04034b50) return;
-        e.dataOff = e.lho + 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
-      }).catch(function () {});
+  // Coalesce neighboring local headers, retaining at most 12 MiB of small
+  // compressed payloads. Never read through a large CD to reach its neighbor.
+  async function localOffsets(blob, entries) {
+    var groups=[],group;
+    entries.slice().sort(function(a,b){return a.lho-b.lho;}).forEach(function(e){
+      if (e.dataOff!=null) return;
+      var end=Math.min(blob.size,e.lho+30+(e.csize<=65536 ? e.csize+512 : 0));
+      if (!group || e.lho>group.end+1024 || end-group.start>524288) {
+        group={start:e.lho,end:end,items:[]};groups.push(group);
+      }
+      group.items.push(e);group.end=Math.max(group.end,end);
+    });
+    var i=0,budget=12*1048576;
+    async function lane(){
+      while (i<groups.length) {
+        var g=groups[i++], dv=new DataView(await sliceBuf(blob,g.start,g.end));
+        var retain=budget>=dv.byteLength;
+        if (retain) budget-=dv.byteLength;
+        g.items.forEach(function(e){
+          var p=e.lho-g.start;
+          if (p<0 || p+30>dv.byteLength || dv.getUint32(p,true)!==0x04034b50) throw Error('ZIP 헤더 손상');
+          var off=e.lho+30+dv.getUint16(p+26,true)+dv.getUint16(p+28,true);
+          if (off+e.csize>blob.size || e.flags&1 || (e.method===0 && e.csize!==e.usize))
+            throw Error('암호화 또는 손상된 ZIP');
+          e.dataOff=off;
+          if(retain && off+e.csize<=g.end && e.csize<=65536) e.packed=new Uint8Array(dv.buffer,off-g.start,e.csize);
+        });
+      }
     }
-    function lane() {
-      if (i >= entries.length) return Promise.resolve();
-      var e = entries[i++];
-      return one(e).then(lane);
-    }
-    var lanes = [];
-    for (var k = 0; k < Math.min(8, entries.length); k++) lanes.push(lane());
-    return Promise.all(lanes).then(function () { return entries; });
+    await Promise.all(Array.from({length:Math.min(6,groups.length)},lane));
+    return entries;
   }
 
   function readEntryText(blob, e, max) {
     if (!e || e.usize > (max || 1048576)) return Promise.resolve(null);
     if (e.dataOff==null || e.csize>2*(max||1048576)) return Promise.resolve(null);
+    if (e.packed && e.method===0) return Promise.resolve(e.packed);
+    if (e.packed && e.method===8) return inflateRaw(e.packed).catch(function(){return null;});
     if (e.method === 0) return sliceBuf(blob, e.dataOff, e.dataOff + e.csize).then(function (b) { return new Uint8Array(b); });
     if (e.method !== 8) return Promise.resolve(null);
     return sliceBuf(blob, e.dataOff, e.dataOff + e.csize)
@@ -1328,6 +1339,80 @@
   var DOS_DIRNOISE = /(^|\/)(cd|cdrom|music|sound|sfx|movie|video|drivers?|utils?|temp|tmp|save|saves|backup|readme|docs?)$/i;
   var DOS_83 = /^[A-Za-z0-9_$#@!%&'()\-{}\[\]~`+]{1,8}$/;
 
+  // Parse only launcher hints. Do not run the Windows host command line.
+  function splitLauncher(line) {
+    return (line.match(/(?:[^\s"]+|"[^"]*")+/g)||[]).map(function(s){return s.replace(/"/g,'');});
+  }
+  function inspectBatch(e, text) {
+    var missingEnd=/\bgoto\s+:?end\s*$/im.test(text) && !/^\s*:end\b/im.test(text);
+    var lines=text.split(/\r?\n/).map(function(s){return s.trim().replace(/^@\s*/,'');});
+    var launch=[], windows=false;
+    lines.forEach(function(line) {
+      if (!line || /^(?:rem\b|::)/i.test(line)) return;
+      var start=/^(?:if\s+.+?\s+)?start\s+/i.test(line);
+      if (!start && !/(?:^|[\\/\s"])dosbox(?:-x|-staging)?(?:\.exe)?(?=["\s]|$)/i.test(line)) return;
+      var words=splitLauncher(line.replace(/^(?:if\s+.+?\s+)?start\s+/i,'').replace(/%~dp0/ig,''));
+      var host=words.findIndex(function(w){return /(?:^|[\\/])dosbox(?:-x|-staging)?(?:\.exe)?$/i.test(w);});
+      if (host>=0) {
+        windows=true;
+        for(var k=host+1;k<words.length;k++) {
+          if (/^-c$/i.test(words[k]) && words[k+1]) launch.push(words[++k]);
+          else if (/^-conf$/i.test(words[k]) && words[k+1]) {
+            (e.configs || (e.configs=[])).push(words[++k].replace(/\\/g,'/').split('/').pop().toLowerCase());
+          } else if (/\.(bat|com|exe)$/i.test(words[k])) launch.push('"'+words[k]+'"');
+        }
+      } else if(start) {
+        windows=true;
+        var i=0;
+        while (i<words.length && (!words[i] || /^\//.test(words[i]))) i++;
+        if (words[i+1] && /\.(bat|exe|com)$/i.test(words[i+1]) && !/\.(bat|exe|com)$/i.test(words[i])) i++;
+        if (words[i]) launch.push('"'+words[i]+'" '+words.slice(i+1).join(' '));
+      }
+    });
+    if (windows || missingEnd) e.hostLauncher=true;
+    return launch.join('\n');
+  }
+
+  async function launchHints(blob, entries) {
+    var configs=[], batches=[], other=[], named=new Set();
+    entries.forEach(function(e){
+      var file=e.name.replace(/\\/g,'/').split('/').pop();
+      if (/^(dosbox(?:-x|-staging)?|unins\d*)\.exe$/i.test(file)) e.hostLauncher=true;
+      if (e.usize>65536) return;
+      if (/\.conf$/i.test(file)) {
+        if (/^(autoexec|dosbox)\.conf$/i.test(file)) configs.push(e);
+        else other.push(e);
+      } else if (/\.(bat|cmd)$/i.test(file)) batches.push(e);
+    });
+    batches.sort(function(a,b){return a.name.split(/[\\/]/).length-b.name.split(/[\\/]/).length;});
+    var hints=[], mounts=[];
+    async function read(e) {
+      var b=await readEntryText(blob,e,65536);
+      return b ? decodeName(b,false).replace(/^\uFEFF/,'') : '';
+    }
+    for(var e of batches.slice(0,96)) {
+      var text=await read(e);
+      if (/imgmount/i.test(text)) mounts.push(text);
+      var commands=inspectBatch(e,text);
+      if (commands) hints.push(commands);
+      (e.configs||[]).forEach(function(n){named.add(n);});
+    }
+    function priority(e) {
+      if (named.has(e.name.toLowerCase().split(/[\\/]/).pop())) return 0;
+      return /autoexec\.conf$/i.test(e.name) ? 1 : 2;
+    }
+    configs=configs.concat(other.filter(function(e){return priority(e)===0;}));
+    configs.sort(function(a,b){return priority(a)-priority(b);});
+    var sections=[];
+    for(var conf of configs.slice(0,16)){
+      var ini=await read(conf), section=/^\s*\[autoexec\]\s*$/im.exec(ini);
+      if (section) ini=ini.slice(section.index+section[0].length).split(/^\s*\[/m)[0];
+      else if (/^\s*\[/m.test(ini)) continue;
+      if (ini) sections.push(ini);
+    }
+    return [sections.concat(hints).join('\ncd \\\n'),mounts.join('\n')];
+  }
+
   function planDos(names, hintText, keepTree, mountText, selection) {
     var keep = [], dropped = 0, notes = [];
 
@@ -1409,6 +1494,7 @@
       if (!b) return null;
       var sub=(seg.join('/') || onlyDir || '').toLowerCase().replace(/^\.?\/*/, '').replace(/\/+$/, '');
       var hits = keep.filter(function (e) {
+        if (e.hostLauncher) return false;
         var ob = e.short.split('/').pop().toLowerCase(), ab = e.base.toLowerCase();
         if (b !== ob && b !== ab && !(b.indexOf('.') < 0 && (b === baseNoExt(ob) || b === baseNoExt(ab)))) return false;
         if (!sub) return true;
@@ -1418,7 +1504,8 @@
       });
       if (!hits.length && sub) {
         hits = keep.filter(function (e) {
-          var ob = e.short.split('/').pop().toLowerCase(), ab = e.base.toLowerCase();
+          if (e.hostLauncher) return false;
+        var ob = e.short.split('/').pop().toLowerCase(), ab = e.base.toLowerCase();
           return b === ob || b === ab || (b.indexOf('.') < 0 && (b === baseNoExt(ob) || b === baseNoExt(ab)));
         });
       }
@@ -1431,6 +1518,7 @@
     function pickBest(list) {
       var best = null, bestScore = 1e9;
       list.forEach(function (e) {
+        if (e.hostLauncher) return;
         var s = e.depth * 10;
         if (e.ext === 'bat' || e.ext === 'cmd') s -= 26;
         else if (e.ext === 'exe') s -= 12;
@@ -1462,6 +1550,14 @@
     }
     if (!startE) startE = pickBest(keep.filter(function (e) { return DOS_EXEC[e.ext]; }));
 
+    var needsChoice=false;
+    if (keep.some(function(e){return e.hostLauncher;}) && !startArgs && !commands.some(function(cmd){
+      var hit=find(cmd.line,cmd.dir);return hit && hit.e===startE;
+    })) {
+      var plausible=keep.filter(function(e){return DOS_EXEC[e.ext] && !e.hostLauncher && !DOS_SKIP.test(e.base);});
+      if(plausible.length===1) startE=plausible[0];
+      else if(plausible.length>1 || !startE || DOS_SKIP.test(startE.base)) needsChoice=true;
+    }
     if (selection && selection.run && keep.includes(selection.run) && selection.run!==startE) {
       startE=selection.run;
       startArgs='';
@@ -1545,7 +1641,7 @@
     }
 
     if (selection && selection.cd && keep.includes(selection.cd)) cdE=selection.cd;
-    return { keep: keep, start: startE, args: startArgs, cd: cdE, notes: notes, hint: !!hintText };
+    return { keep: keep, needsChoice:needsChoice, start: startE, args: startArgs, cd: cdE, notes: notes, hint: !!hintText };
   }
 
   /* ---------- the CD image a .cue names in its own text (v1.26) --------------
@@ -1755,7 +1851,7 @@
     var L = [];
     if (!bat) L.push('[autoexec]');
     L.push('@echo off');
-    if (!bat) { L.push('mount c /'); L.push('c:'); }
+    if (!bat) { L.push('mount c /'+(plan.root||'')); L.push('c:'); }
     L.push('cd \\');
     if (!bat) L.push('cls');
     if (plan.cd) {
@@ -1823,7 +1919,7 @@
         if (!a[i] || !b[i] || a[i] === b[i]) continue;
         if (a[i].toLowerCase() === b[i].toLowerCase()) continue;
         var k = a[i] + '\u0000' + b[i];
-        if (seen[k]) return;
+        if (seen[k]) continue;
         seen[k] = 1;
         out.push([a[i], b[i]]);
       }
@@ -1864,16 +1960,20 @@
 
   // Selection is confined to entries in this archive. Keep names as text.
   function selectDos(entries,plan,rom) {
-    if (!id('pt-manual').checked || rom.choice) return Promise.resolve(rom.choice);
+    if ((!id('pt-manual').checked && !plan.needsChoice) || rom.choice) return Promise.resolve(rom.choice);
     var dialog=id('pt-chooser');
     if (!dialog.showModal) return Promise.resolve(null);
+    id('pt-why').hidden=!plan.needsChoice;
     function choices(box,items,chosen){
       box.replaceChildren(new Option('자동 선택'+(chosen?' · '+chosen.short:''),''));
       items.forEach(function(e){box.add(new Option(e.short,String(entries.indexOf(e))));});
       box.disabled=!items.length;
       box.value='';
     }
-    choices(id('pt-runfile'),plan.keep.filter(function(e){return DOS_EXEC[e.ext];}),plan.start);
+    choices(id('pt-runfile'),plan.keep.filter(function(e){return DOS_EXEC[e.ext] && !e.hostLauncher;}),plan.start);
+    if (plan.needsChoice && id('pt-runfile').disabled) {
+      throw Error('윈도우 실행 파일만 발견했습니다. 도스용 EXE·COM·BAT가 포함된 ZIP을 선택하세요.');
+    }
     choices(id('pt-image'),plan.keep.filter(function(e){
       return DOS_CD_EXT[e.ext]!=null || (e.ext==='bin' && e.usize>=CD_MIN_IMG);
     }),plan.cd);
@@ -1889,46 +1989,11 @@
     });
   }
 
-  function lightPatch(rom, mode) {
+  function lightPatch(rom, mode, index) {
     var blob = rom.blob;
     bootStep('큰 도스 롬 살피는 중… (압축을 풀지 않고 목록만 읽습니다)');
-    return readZipIndex(blob).then(function (entries) {
-      /* the launcher's own autoexec.conf usually names the file to run */
-      var hints=entries.filter(function(e){
-        return /(^|[\\/])(dosbox|autoexec)\.conf$/i.test(e.name) && e.usize<=65536;
-      }).sort(function(a,b){
-        return Number(/autoexec\.conf$/i.test(b.name))-Number(/autoexec\.conf$/i.test(a.name));
-      }).slice(0,12);
-      var hintP=localOffsets(blob,hints).then(function(){
-        return Promise.all(hints.map(function(e){
-          return readEntryText(blob,e,65536).then(function(bytes){
-            if (!bytes) return '';
-            var txt=decodeName(bytes,false).replace(/^\uFEFF/,'');
-            var section=/^\s*\[autoexec\]\s*$/im.exec(txt);
-            if (section) return txt.slice(section.index+section[0].length).split(/^\s*\[/m)[0];
-            return /^\s*\[/m.test(txt) ? '' : txt;
-          });
-        }));
-      }).then(function(lines){return lines.join('\ncd \\\n');});
-      /* v1.30 — the small launchers are read too, only to see whether one of them
-         mounts a CD image by name (`imgmount d "disc.img" -t iso`): that is the
-         one case where a small .img is a disc. Never used to pick the start file. */
-      var mountEs = [];
-      entries.forEach(function (e) {
-        if (mountEs.length >= 6 || hints.indexOf(e)>=0) return;
-        if (/\.(bat|cmd|conf)$/i.test(String(e.name || '')) && (e.usize || 0) <= 65536) mountEs.push(e);
-      });
-      var mountP = mountEs.length
-        ? localOffsets(blob, mountEs).then(function () {
-            return Promise.all(mountEs.map(function (e) {
-              return readEntryText(blob, e, 65536).catch(function () { return null; });
-            }));
-          }).then(function (texts) {
-            return texts.map(function (b) { return b ? decodeName(b,false) : ''; })
-                        .filter(function (t) { return /imgmount/i.test(t || ''); }).join('\n');
-          }).catch(function () { return ''; })
-        : Promise.resolve('');
-      return Promise.all([hintP, mountP]).then(async function (read) {
+    return (index ? Promise.resolve(index) : readZipIndex(blob)).then(function (entries) {
+      return localOffsets(blob,entries).then(function(){return launchHints(blob,entries);}).then(async function (read) {
         var hintBytes = read[0], mountText = read[1];
         var plan = planDos(entries, hintBytes || '', false, mountText);
         var selected=await selectDos(entries,plan,rom);
@@ -1938,7 +2003,7 @@
         }
         if (!plan.keep.length) return { blob: null, reason: '압축 안에 쓸 수 있는 파일이 없습니다' };
 
-        return localOffsets(blob, plan.keep).then(function () {
+        return Promise.resolve().then(function () {
           /* v1.26: a .cue names its track file in its own text, so the aliased name
              has to be written into it. The cue is small, so it is inflated, fixed
              and put back as a stored entry in place of the original.
@@ -1966,6 +2031,10 @@
             : Promise.resolve(null)
           ).then(function (patched) {
             var conf = mode !== 'bat';
+            // /data, /dev etc. are Emscripten directories. DOS searches case
+            // insensitively, so a pack with DATA/ would enter the wrong folder.
+            if (conf && plan.keep.some(function(e){return /^(data|home|proc|dev|tmp|shader)(\/|$)/i.test(e.out);}))
+              plan.root='PAGAME';
             var text = dosConf(plan, mode);
             var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
             if (patched) plan.notes.push('런처 안 파일명 ' + patched.hits + '건 치환');
@@ -1981,10 +2050,17 @@
               }
               items.push({
                 name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
-                data: blob.slice(e.dataOff, e.dataOff + e.csize)
+                dataOff:e.dataOff,packed:e.packed
               });
             });
-            var out = buildZipRaw(items);
+            if(plan.root) items.slice(1).forEach(function(e){e.name=plan.root+'/'+e.name;});
+            var direct=!STREAM_OFF && window.PA_STREAM?.version==='139' &&
+              items.every(function(e){return e.data || e.method===0 || e.method===8;});
+            var out=blob;
+            if (!direct) {
+              items.forEach(function(e){if(!e.data)e.data=blob.slice(e.dataOff,e.dataOff+e.csize);});
+              out=buildZipRaw(items);
+            }
             var note = plan.notes.slice();
             if (plan.start) note.push('시작 파일 ' + (plan.start.dir ? plan.start.dir + '/' : '') + plan.start.base);
             if (plan.cd) note.push('CD 이미지 ' + ((plan.mount && plan.mount.path) || plan.cd.out) +
@@ -1994,13 +2070,14 @@
             /* the conf is short and is the only way to see what the core was told */
             try { console.info('[PA] DOS plan', text.replace(/\r\n/g, ' | '), note.join(' · ')); } catch (e) {}
             bootStep('큰 도스 롬 정리 · ' + note.join(' · '));
-            return { blob: out, note: note.join(' · '), bare: bare };
+            return { blob: out, items:direct?items:null, note: note.join(' · '), bare: bare };
           });
         });
       });
     }).then(function (res) {
       if (res && res.cancelled) return null;
       if (!res || !res.blob) return rom;
+      if(res.items)return {sys:rom.sys,name:rom.name,blob:blob,size:blob.size,items:res.items,note:res.note,bare:res.bare};
       var f = new File([res.blob], rom.name, { type: 'application/zip' });
       return { sys: rom.sys, name: rom.name, blob: f, size: f.size, note: res.note, bare: res.bare };
     });
@@ -2029,25 +2106,13 @@
        otherwise be dropped back to DOSBox Pure's own Z:\> shell, and a 70MB
        game compressed into a few KB would be inflated in full (v1.24) */
     if (/\.(zip|dosz)$/i.test(rom.name || '')) {
-      if (rom.blob.size > LARGE_ZIP) {
-        /* never silently hand a 640MB archive back to the core as if it had been
-           planned: the screen says why the game may simply sit at a prompt */
-        return lightPatch(rom, mode).catch(function (e) {
-          var why = (e && e.message) || String(e || '알 수 없는 오류');
-          try { console.warn('[PA] 큰 도스 롬 정리 실패', e); } catch (x) {}
-          osd('큰 도스 롬 정리를 건너뛰었습니다 · ' + why, false);
-          bootStep('큰 도스 롬 정리를 건너뛰었습니다 · ' + why);
-          return rom;
-        });
-      }
-      return readZipIndex(rom.blob).then(function (list) {
-        var total = 0;
-        list.forEach(function (e) { total += e.usize || 0; });
-        if (id("pt-manual").checked || total > HEAVY_ZIP || list.some(function(e){return /\.(conf|cue|iso|mdf)$/i.test(e.name);})) return lightPatch(rom, mode);
-        return smallDos(rom, mode);
-      }).catch(function (e) {
-        try { console.warn('[PA] 도스 롬 목록 읽기 실패 · 작은 파일 경로로', e); } catch (x) {}
-        return smallDos(rom, mode);
+      return readZipIndex(rom.blob).then(function(list){
+        var total=list.reduce(function(sum,e){return sum+e.usize;},0);
+        if (list.truncated) throw Error('ZIP에 파일이 너무 많습니다.');
+        if (id('pt-manual').checked || total>HEAVY_ZIP || rom.blob.size>LARGE_ZIP ||
+            list.some(function(e){return /\.(bat|cmd|conf|cue|iso|mdf)$/i.test(e.name);}))
+          return lightPatch(rom,mode,list);
+        return smallDos(rom,mode);
       });
     }
     return smallDos(rom, mode);
@@ -2123,7 +2188,7 @@
         }
         cur.used = true;
         return window.PA_STREAM.mount(self, cur.blob, {
-          name: cur.name,
+          name: cur.name, items:cur.items,
           onStage: function (t) { if (cur.onStage) cur.onStage(t); },
           onProgress: function (n, tot) { if (cur.onProgress) cur.onProgress(n, tot); }
         }).then(function (r) {
@@ -2137,7 +2202,7 @@
           bootStep('롬을 코어에 넣었습니다 · 코어 부팅 중…');
           return null;
         }).catch(function (err) {
-          if (cur.blob && (cur.blob.size>67108864 || err.invalidArchive)) {
+          if (cur.blob && (cur.items || cur.blob.size>67108864 || err.invalidArchive)) {
             clearTimeout(st.bootTimer);
             bootFail('디스크를 읽지 못했습니다',err.message || '파일 상태와 남은 저장 공간을 확인하세요.');
             cur.blob=null;
@@ -2188,7 +2253,7 @@
     var game = id('pt-game');
     game.innerHTML = '';
     bootShow('롬 불러오는 중…', rom.name + ' · ' + sy.ko + ' / ' + sy.core +
-      (rom.size > 64 * 1024 * 1024 ? ' · 큰 롬이라 준비에 1~2분 걸릴 수 있습니다' : ''));
+      (rom.size > 64 * 1024 * 1024 ? ' · 큰 롬이라 준비에 시간이 걸릴 수 있습니다' : ''));
 
     var seq = ++st.launchSeq;
     var fileName = rom.name || 'game';
@@ -2197,7 +2262,9 @@
     prepDos(st.src, st.dosMode).then(function (ready) {
       if (seq !== st.launchSeq) return;
       if (!ready) { eject(); return; }
-      startEmu(ready, ready.blob.name || fileName, sy, seq);
+      startEmu(ready, ready.items ? fileName : ready.blob.name || fileName, sy, seq);
+    }).catch(function(err){
+      if (seq===st.launchSeq) bootFail('도스 파일 확인 실패',err.message || 'ZIP을 확인하세요.');
     });
   }
 
@@ -2232,8 +2299,9 @@
       }
     }, wait);
 
+    if (rom.items) window.PA_STREAM.prepareDisc(rom.blob,rom.items);
     hookStream({
-      blob: rom.blob, name: fileName,
+      blob: rom.blob, name: fileName, items:rom.items,
       onStage: function (t) { bootStep(t); },
       onProgress: function (n, tot) { if (tot > 8 * 1048576) bootStep('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * n / tot)) + '% · ' + Math.round(tot / 1048576) + 'MB'); }
     });
@@ -2242,7 +2310,7 @@
       watchCanvas(0);
       watchEmuError(seq);
       if (rom.size > 64 * 1024 * 1024) {
-        bootStep('롬 데이터 준비 중… ' + Math.round(rom.size / 1048576) + 'MB · 코어와 롬을 옮기는 단계입니다 (1~2분)');
+        bootStep('롬 데이터 준비 중… ' + Math.round(rom.size / 1048576) + 'MB · 코어 준비 중');
       }
     }).catch(function (e) {
       bootFail('에뮬레이터를 불러오지 못했습니다', (e && e.message) || '네트워크를 확인해 주세요');
@@ -2301,7 +2369,7 @@
     try { M = window.EJS_emulator && window.EJS_emulator.Module; } catch (e) { M = null; }
     if (!M || !M.FS) return;
     var txt = '';
-    try { txt = new TextDecoder('latin1').decode(M.FS.readFile('/PA_CD.LOG')); } catch (e) {}
+    try { txt = new TextDecoder('latin1').decode(M.FS.readFile(M.FS.analyzePath('/PAGAME/PA_CD.LOG').exists?'/PAGAME/PA_CD.LOG':'/PA_CD.LOG')); } catch (e) {}
     if (!txt) {
       if ((tries||0)<3 && st.started) setTimeout(function(){cdCheck((tries||0)+1);},2000);
       return;

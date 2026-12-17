@@ -34,7 +34,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '138';
+  var VERSION = '139';
   var SLICE = 4 * 1024 * 1024;        /* how much is read from disk at a time */
   var WRITE = 4 * 1024 * 1024;        /* how much is handed to the core FS at a time */
   var STAGE_MIN = 32 * 1024 * 1024;   /* picks this big are staged in OPFS first */
@@ -259,6 +259,7 @@
 
   /* the local header says where an entry's data really starts */
   function dataStart(src, e) {
+    if (e.data || e.dataOff!=null) return Promise.resolve(e);
     return src.read(e.lho, 30).then(function (h) {
       if (h.length < 30 || !(h[0] === 0x50 && h[1] === 0x4b && h[2] === 0x03 && h[3] === 0x04)) throw new Error('지역 헤더 오류');
       var nlen = h[26] | (h[27] << 8), xlen = h[28] | (h[29] << 8);
@@ -269,7 +270,8 @@
   }
 
   function entryStream(src, e) {
-    var raw = src.stream(e.dataOff, e.csize);
+    var raw = e.packed ? new ReadableStream({start:function(c){c.enqueue(e.packed);c.close();}}) :
+      src.stream(e.dataOff, e.csize);
     if (e.method === 0) return raw;
     return raw.pipeThrough(new DecompressionStream('deflate-raw'));
   }
@@ -286,6 +288,20 @@
 
   // The core calls read() synchronously. Read local Blob ranges only, and
   // enable this adapter only after a byte-for-byte browser capability check.
+  // The DOS planner has already checked the local headers. Let the first
+  // compressed disc inflate concurrently with loading the emulator core.
+  function prepareDisc(blob,items) {
+    if (typeof TransformStream!=='function' || !canPage() || /[?&]pa=mem\b/.test(location.search)) return;
+    var first=items.find(function(e){
+      return e.method===8 && e.usize>=DISK_MIN && e.usize<=0x7fffffff &&
+        /\.(iso|bin|mdf|img|chd)$/i.test(e.name);
+    });
+    if (!first) return;
+    first.pending=imageBlob(wrapBlob(blob),first,function(n){
+      if(first.report)first.report(n);
+    }).catch(function(error){return {error:error};});
+  }
+
   var PAGE = 128 * 1024, DISK_MIN = 24 * 1048576, checked;
   function localRange(blob, start, length) {
     var url = URL.createObjectURL(blob.slice(start,start+length));
@@ -598,10 +614,11 @@
       if (opts.onProgress) try { opts.onProgress(n, total || blob.size, name); } catch (e) {}
     };
 
-    return prepare(blob, { name: name, onBytes: function (n) {
+    var planned=opts.items;
+    var source=planned ? Promise.resolve(wrapBlob(blob)) : prepare(blob, { name: name, onBytes: function (n) {
         if (opts.onStage) try { opts.onStage('브라우저 저장소에 옮기는 중… ' + Math.min(99, Math.round(100 * n / (blob.size || 1))) + '%'); } catch (e) {}
-      } })
-      .then(function (src) {
+      } });
+    return source.then(function (src) {
         return looksZip(src, name).then(function (isZip) {
           var arcade = (function () { try { var g = ejs.getCore(true); return g === 'arcade' || g === 'mame'; } catch (e) { return false; } })();
           if (!isZip || arcade) {
@@ -626,7 +643,8 @@
               }
             }).then(function () { return fn; });
           }
-          return zipIndex(src).then(function (idx) {
+          var index=planned ? Promise.resolve({entries:planned}) : zipIndex(src);
+          return index.then(function (idx) {
             if (!idx || idx.fail) return { fallback: idx && idx.fail };
             var jobs = idx.entries.filter(function (e) {
               if (!e.name || /\/$/.test(e.name)) return false;
@@ -637,7 +655,11 @@
             /* every entry has to go in: a parent set, a BIOS inside the pack and
                the CD's own tracks are all opened by the core by name */
             total = 0;
-            jobs.forEach(function (e) { total += e.usize || e.csize; });
+            jobs.forEach(function(e){
+              if (/(^|[\\/])\.\.([\\/]|$)|\x00/.test(e.name)) throw Error('잘못된 ZIP 경로');
+              if (e.data) e.usize=e.data.byteLength;
+              total+=e.usize;
+            });
             var made = [], i = 0, workBuffer;
             lastYield = now(); lastUi = 0;
             function step() {
@@ -652,17 +674,30 @@
               return dataStart(src, e).then(function () {
                 function progress(n) {
                   var cur = fileBase + n;
-                  prog(cur);
-                  if (opts.onStage) {
+                  if (opts.onStage || opts.onProgress) {
                     var tn = now();
                     if (tn - lastUi >= 120) {
+                      prog(cur);
                       lastUi = tn;
                       note('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * cur / (total || 1))) + '%' + (total > 1048576 ? ' · ' + Math.round(total / 1048576) + 'MB' : ''));
                     }
                   }
                 }
+                if (e.data) {writeBytes(FS,path,e.data);return e.usize;}
+                if (e.packed && e.usize<=262144) {
+                  if (!e.method) {writeBytes(FS,path,e.packed);return e.usize;}
+                  return new Response(entryStream(src,e)).arrayBuffer().then(function(b){
+                    if (b.byteLength!==e.usize) throw Error('ZIP 압축 해제 크기 불일치');
+                    writeBytes(FS,path,new Uint8Array(b));
+                    return b.byteLength;
+                  });
+                }
                 if (reader.eligible(path,e.usize) && (e.method===0 || typeof TransformStream==='function')) {
-                  return imageBlob(src,e,progress).then(function(file){
+                  var disc=e.pending || imageBlob(src,e,progress);
+                  e.report=progress;
+                  return disc.then(function(file){
+                    delete e.pending;delete e.report;
+                    if (file.error) throw file.error;
                     if (reader.attach(path,file)) {progress(file.size); return file.size;}
                     return copyTo(FS,path,wrapBlob(file),0,file.size,progress);
                   });
@@ -672,7 +707,7 @@
               }).then(function (writtenBytes) {
                 if (writtenBytes!==e.usize) throw Error('압축 해제 크기 불일치 · '+e.name);
                 wrote = fileBase + writtenBytes;
-                prog(wrote);
+                if (i===jobs.length || now()-lastUi>=120) {prog(wrote);lastUi=now();}
                 made.push(e.name.replace(/^\/+/, ''));
                 var ty = now();
                 if (ty - lastYield >= 30) { lastYield = ty; return new Promise(function (r) { setTimeout(r, 0); }).then(step); }
@@ -702,6 +737,7 @@
   window.PA_STREAM = {
     version: VERSION,
     mount: mount,
+    prepareDisc: prepareDisc,
     purge: purge,
     stageBlob: stageBlob,
     source: wrapBlob,
