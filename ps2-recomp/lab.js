@@ -1,6 +1,8 @@
+import {layerHint} from "./dvd9.js?v=6";
+import {visitorDisc,inspectBoot} from "./visitor.js?v=6";
 import {openCHD} from "./dvd.js?v=1";
 // Returning visitors may still be controlled by the ISO-only worker.
-const workerURL = new URL("./coi-serviceworker.js?v=5",location.href).href;
+const workerURL = new URL("./coi-serviceworker.js?v=6",location.href).href;
 const sw = navigator.serviceWorker;
 const upgraded = sw?.controller && sw.controller.scriptURL !== workerURL
   ? sw.register(workerURL,{updateViaCache:"none"}).then(() => {
@@ -72,7 +74,26 @@ async function checks() {
     .map(([n,v]) => (v ? "✓ " : "× ") + n).join("\n");
 }
 $("check").onclick = checks;
-checks();
+let standard = true, guest = null;
+function mode(direct) {
+  if (frame || standard === direct) return;
+  reset();
+  standard = direct;
+  $("standard").setAttribute("aria-pressed",String(direct));
+  $("custom").setAttribute("aria-pressed",String(!direct));
+  $("advanced").hidden = direct;
+  $("tips").hidden = !direct;
+  $("quick-note").hidden = !direct;
+  $("custom-note").hidden = direct;
+  $("quick").hidden = !direct || !$("disc").files.length;
+  if (!direct) checks();
+}
+$("standard").onclick = () => mode(true);
+$("custom").onclick = () => mode(false);
+if (location.hash === "#recomp") mode(false);
+if (crossOriginIsolated) $("disc").disabled = false;
+else $("result").textContent = "브라우저 격리 준비 중입니다. 자동으로 새로고침되지 않으면 최신 Chrome 또는 Edge에서 페이지를 다시 열어 주세요.";
+
 
 async function sha(blob) {
   const result = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
@@ -168,11 +189,13 @@ function reset() {
   $("prepare").disabled = false;
   $("linkstatus").textContent = "";
   $("report").textContent = "";
+  $("quick").disabled = false;
 }
 $("disc").onchange = async () => {
   reset();
   dvd?.close(); dvd = null;
-  const f = $("disc").files[0];
+  $("quick").hidden=true;
+  const f = $("disc").files[0], id = generation;
   $("result").textContent = "";
   if (!f) return;
   try {
@@ -182,9 +205,66 @@ $("disc").onchange = async () => {
     if (f === $("disc").files[0]) $("result").textContent = (disc.compressed ?
       "DVD CHD · " + Math.max(0.01, f.size / MiB).toFixed(2) + " MiB 압축 파일 · 원본 " : "ISO · ") +
       (disc.size / MiB).toFixed(1) + " MiB · ISO9660 확인";
+    if (id === generation && standard && f === $("disc").files[0]) await launchVisitor();
   } catch (e) { if (f === $("disc").files[0]) $("result").textContent = e.message; }
 };
 $("build").onchange = reset;
+$("quick").onclick = launchVisitor;
+window.pixelVisitorDisc = win => win === frame?.contentWindow && standard ? guest?.disc : null;
+async function launchVisitor() {
+  if (!standard || frame || $("quick").disabled) return;
+  const id = ++generation;
+  $("quick").disabled = true;
+  $("report").textContent = "PS2 부팅 파일 확인 중…";
+  try {
+    const disc = await currentDisc();
+    const input = visitorDisc(disc);
+    const pvd = await inspect(disc);
+    const serial = await inspectBoot(input,pvd);
+    input.layer = await layerHint(input,pvd);
+    if (id !== generation) return;
+    guest = {disc:input,serial,format:disc.compressed ? "CHD" : "ISO"};
+    $("report").textContent = "";
+    openPlayer();
+  } catch (e) {
+    if (id === generation) {
+      guest = null;
+      $("report").textContent = "실행 준비 실패 · "+e.message;
+      $("quick").hidden = false;
+    }
+  } finally { if (id === generation) $("quick").disabled = false; }
+}
+
+window.pixelVisitorReady = win => {
+  if (standard && frame?.contentWindow === win) watchVisitor();
+};
+function watchVisitor() {
+  observer?.disconnect();
+  const doc = frame.contentDocument, status = doc?.getElementById("status"), fps = doc?.getElementById("fps");
+  if (!status || !fps) {
+    $("live").textContent = status?.textContent || "Play! 화면 로딩 실패 · 닫고 다시 시도하세요";
+    return;
+  }
+  const update = events => {
+    const state = status.dataset.kind;
+    const rate = Number.parseInt(fps.textContent,10);
+    const {disc,format,serial} = guest;
+    if (state==="error" || disc.metrics.error) {
+      $("live").textContent = disc.metrics.error || status.textContent;
+      return;
+    }
+    if (state === "running" && Number.isFinite(rate) && !document.hidden && events.some(e => e.target===fps)) {
+      samples.push([rate]);
+      if (samples.length>60) samples.shift();
+    }
+    const boot = disc.metrics.scanAt ? "DVD 2층 탐색 중 · "+Math.floor(100*disc.metrics.scanAt/disc.size)+"% 지점" : "부팅 중…";
+    $("live").textContent = "Play! · "+format+" · "+(state==="running" ? serial+" · "+fps.textContent : boot);
+  };
+  observer = new MutationObserver(update);
+  for (const node of [fps,status]) observer.observe(node,{childList:true,subtree:true});
+  update([]);
+}
+
 
 async function probe(url, size, start, expected) {
   const end = start + expected.length - 1;
@@ -262,28 +342,40 @@ function watchEngine() {
     if (el) observer.observe(el,{childList:true,subtree:true,attributes:true,attributeFilter:["disabled"]});
   update();
 }
-$("run").onclick = () => {
-  if (!session || frame) return;
+$("run").onclick = openPlayer;
+function openPlayer() {
+  if (frame || (standard ? !guest : !session)) return;
   reads = 0; previousStats = ""; samples = [];
   $("launcher").hidden = true;
   $("player").hidden = false;
   document.body.classList.add("playing");
   $("live").textContent = "플레이어 여는 중…";
   frame = document.createElement("iframe");
-  frame.title = "PS2 Web Recomp";
+  frame.title = standard ? "Play!" : "PS2 Web Recomp";
   frame.allow = "fullscreen; gamepad; autoplay; cross-origin-isolated";
-  frame.src = session.url.href;
-  frame.onload = watchEngine;
+  frame.src = standard ? "./quick.html?v=6" : session.url.href;
+  frame.onload = standard ? null : watchEngine;
   $("player").append(frame);
 };
 $("stop").onclick = () => {
-  if (frame.contentWindow.Module?.running && !confirm("저장하지 않은 진행 상황은 사라집니다. 플레이어를 닫을까요?")) return;
+  if (!frame) return;
+  if ((frame.contentWindow.Module?.running || frame.contentDocument?.documentElement.dataset.emulator==="running") && !confirm("저장하지 않은 진행 상황은 사라집니다. 플레이어를 닫을까요?")) return;
   observer?.disconnect();
   frame.remove(); frame = null;
   $("player").hidden = true;
   document.body.classList.remove("playing");
   $("launcher").hidden = false;
   const avg = col => (samples.reduce((v,s) => v+s[col],0)/samples.length).toFixed(1);
+  if (standard) {
+    const {disc,format,serial}=guest;
+    $("report").textContent = "Play! · "+format+" · "+serial+(disc.metrics.layerHint ? " · DVD 2층 위치 확인" : "")+"\n"+
+      (samples.length ? "최근 "+samples.length+"회 평균 "+avg(0)+" FPS" : "엔진에서 측정된 프레임 없음")+
+      (disc.metrics.error ? "\n"+disc.metrics.error : "");
+    guest=null;
+    $("quick").hidden = false;
+    $("quick").focus();
+    return;
+  }
   $("report").textContent = "직접 읽기 요청 "+reads+"회 · " + (samples.length ?
     "최근 "+samples.length+"회 측정 평균 · 게임 "+avg(0)+" FPS / 화면 표시 "+avg(1)+" FPS" : "측정된 게임 프레임 없음");
   $("run").focus();

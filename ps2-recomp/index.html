@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0e1116">
-  <title>갓 오브 워 2 · PS2 Web Recomp | PIXEL ARCHIVE</title>
+  <title>갓 오브 워 2 · PS2 플레이어 | PIXEL ARCHIVE</title>
   <link rel="stylesheet" href="../ps2/app.css">
   <script>window.coi={quiet:true,coepCredentialless:()=>false}</script>
-  <script src="./coi-serviceworker.js?v=5"></script>
+  <script src="./coi-serviceworker.js?v=6"></script>
   <style>
     [hidden]{display:none!important} a{color:var(--teal)} h1,h2,p{word-break:keep-all;overflow-wrap:anywhere}
     h1{margin:10px 0} h2{font-size:1.08rem;margin:0 0 12px} p,li{line-height:1.55;color:var(--muted)}
@@ -20,14 +20,50 @@
     #live{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
     #stop{color:var(--amber);background:none;border:0;min-height:40px;flex:none;cursor:pointer}
     iframe{flex:1;width:100%;min-height:0;border:none} .btn:disabled{opacity:.65} details p:last-child{margin-bottom:0}
+    .modes{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#090c13;border:1px solid var(--line);padding:5px;border-radius:15px;margin:20px 0 12px}
+    .modes button{border-radius:10px;background:none;border:1px solid transparent;padding:12px 3px;cursor:pointer;font-weight:700}
+    .modes small{display:block;color:var(--muted);margin-top:5px;font-size:.76rem;font-weight:400}
+    .modes button[aria-pressed=true]{background:#293345;border-color:#566984;color:#ffe5aa}
+    .modes button[aria-pressed=true] small{color:#efcf8e}
+    .helptext{font-size:.9rem;margin:10px 0 0}
+    #disc{width:100%;border-radius:10px;cursor:pointer}
+    #disc::file-selector-button{background:var(--amber);color:var(--amber-ink);font-weight:700}
+    #quick{margin-top:12px}
+    #quick-note{margin:0 0 12px;line-height:1.56}
+    #report{margin-top:16px;max-height:none}
+    #result:empty{display:none}
+    #result{overflow-wrap:anywhere}
+    #capabilities{margin-bottom:14px}
+    #live{flex:1}
   </style>
 </head>
 <body>
 <main class="wrap" id="launcher">
   <a href="../ps2/">← PS2 플레이어</a>
-  <p class="tag">PLAY / PS2 WEB RECOMP · 실험판</p>
+  <p class="tag">PLAY / PS2 · 실험판</p>
   <h1>갓 오브 워 2</h1>
-  <p>원본 ISO 또는 DVD 방식 CHD와 같은 디스크로 만든 개인 빌드를 선택하세요. CHD는 필요한 구간만 기기에서 풀어 읽습니다. 기본 해상도는 1배입니다.</p>
+  <div class="modes" role="group" aria-label="실행 방식">
+    <button id="standard" aria-pressed="true">바로 실행<small>Play! · 디스크만 필요</small></button>
+    <button id="custom" aria-pressed="false">Web Recomp<small>개인 빌드 필요</small></button>
+  </div>
+  <section class="panel">
+    <p id="quick-note">ISO 또는 DVD CHD를 선택하면 Play!에서 자동으로 시작합니다. 별도 설치 없이 기기에서 실행하며 기종과 게임에 따라 느리거나 부팅에 실패할 수 있습니다.</p>
+    <p id="custom-note" hidden>디스크와 이 디스크로 만든 개인 빌드를 선택하세요. Web Recomp는 기본 해상도 1배로 시작합니다.</p>
+    <h2><label for="disc">게임 디스크</label></h2>
+    <input type="file" id="disc" accept=".iso,.chd" disabled>
+    <p class="helptext">파일은 기기에서만 읽습니다. CHD는 <code>createdvd</code>로 만든 독립형 v5를 선택하세요. ZIP은 먼저 풀어 주세요.</p>
+    <pre id="result" aria-live="polite"></pre>
+    <button class="btn primary" id="quick" hidden>선택한 디스크로 실행</button>
+  </section>
+  <pre id="report" aria-live="polite"></pre>
+  <details class="panel" id="tips">
+    <summary>조작과 실행 도움말</summary>
+    <p>모바일은 화면 아래 터치패드 버튼으로 조작기를 켤 수 있습니다. PC에서는 게임패드 또는 키보드를 사용하세요. 게임 화면을 한 번 누르면 소리와 입력을 활성화할 수 있습니다.</p>
+    <p>Play! 키보드 · Enter 시작, Z 엑스, X 동그라미, A 네모, S 세모, T·F·G·H 왼쪽 스틱. <a href="../ps2/" target="_blank" rel="noopener">전체 조작표</a></p>
+    <p>처음에는 WebGL 2와 브라우저 격리가 필요합니다. 최신 Chrome 또는 Edge에서 여세요. 실행이 느리면 개인 빌드를 준비해 Web Recomp를 시도할 수 있습니다.</p>
+    <p>일반 실행에는 <a href="https://purei.org/">Play!</a> 웹 엔진을 사용합니다. 다음 실행을 위해 공개 엔진 파일만 캐시합니다. 게임과 BIOS는 제공하지 않습니다. 본인 소유의 디스크를 사용하세요.</p>
+  </details>
+  <div id="advanced" hidden>
   <details class="panel">
     <summary>처음이라면 · Windows에서 개인 빌드 만들기</summary>
     <p>최초 빌드에는 원본 ISO와 Windows의 WSL 2 Ubuntu가 필요합니다. 이미 이 ISO로 만든 개인 빌드가 있으면 그대로 사용하세요. <a href="./ps2-recomp-build-v0.5.sh" download>빌드 스크립트 받기</a> 후 파일이 있는 폴더에서 Ubuntu 터미널을 열고 아래 명령을 실행하세요. Windows 파일 선택 창에서 원본 ISO를 고르세요. E 드라이브가 있으면 그곳에서 시작합니다.</p>
@@ -42,13 +78,7 @@
     <button id="check" class="btn">다시 검사</button>
   </details>
   <section class="panel">
-    <h2><label for="disc"><span class="num">01</span>디스크 · ISO / CHD</label></h2>
-    <input type="file" id="disc" accept=".iso,.chd">
-    <p>chdman createdvd로 만든 독립형 CHD v5를 지원합니다. CD 형식, 차등 CHD, ZIP은 지원하지 않습니다.</p>
-    <pre id="result" aria-live="polite"></pre>
-  </section>
-  <section class="panel">
-    <h2><label for="build"><span class="num">02</span>개인 빌드 파일</label></h2>
+    <h2><label for="build">개인 빌드 파일</label></h2>
     <p>ps2web.html, .js, .wasm, .data와 manifest.json을 함께 선택하세요. 같은 사이트 권한으로 코드가 실행되므로 직접 만든 빌드만 사용하세요.</p>
     <input id="build" type="file" multiple>
     <div class="actions">
@@ -58,12 +88,12 @@
     <pre id="linkstatus" aria-live="polite"></pre>
   </section>
   <p>플레이어가 열리면 Start를 누르세요. 종료 전에 게임 내 메모리 카드에 저장하세요. 빠른 저장을 다음에 사용하려면 메뉴에서 Export state로 내보내세요.</p>
-  <pre id="report"></pre>
+  </div>
   <p class="foot"><a href="./dvd-notices.txt">CHD 디코더 · 오픈소스 고지</a></p>
 </main>
 <section id="player" hidden>
   <div id="toolbar"><span id="live"></span><button id="stop">플레이어 닫기 ×</button></div>
 </section>
-<script type="module" src="./lab.js?v=5"></script>
+<script type="module" src="./lab.js?v=6"></script>
 </body>
 </html>

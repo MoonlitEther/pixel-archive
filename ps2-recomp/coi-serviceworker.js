@@ -48,6 +48,34 @@ async function localFile(request,session,name){
 }
 
 if (typeof window === 'undefined') {
+    // Only public, version-pinned Play! assets are eligible. Never store a
+    // local/ URL, a disc, a generated module or a private compilation.
+    const engineFiles = new Map([
+      ["Play.js","5599ff16ae5e3534f9b779736aedfa20661821d57be7f03e587e31ef8d090317"],
+      ["Play.wasm","c7cdaee26e8fd0a3aab50cfe27ac6ec5ca2bfba0cc5962958b07d739c1a73ab3"]
+    ].map(([name,hash]) => [new URL("../ps2/emulator/"+name+"?v=0.77-13-gd44bfa18",self.registration.scope).href,hash]));
+    async function resource(request) {
+        const hash=engineFiles.get(request.url);
+        if(!hash || request.method!=="GET" || request.headers.has("Range")) return fetch(request);
+        let cache;
+        try { cache=await caches.open("pixel-archive-ps2-engine-d44bfa18"); }
+        catch { return fetch(request); }
+        const hit=await cache.match(request).catch(()=>null);
+        const response=hit || await fetch(request);
+        if(!response.ok) return response;
+        const digest=await crypto.subtle.digest("SHA-256",await response.clone().arrayBuffer());
+        const sum=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+        if(sum!==hash) {
+            if(hit) {
+                await cache.delete(request).catch(()=>{});
+                return fetch(request,{cache:"reload"});
+            }
+            return response;
+        }
+        if(!hit) await cache.put(request,response.clone()).catch(()=>{});
+        return response;
+    }
+
     self.addEventListener("install", () => self.skipWaiting());
     self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -85,7 +113,7 @@ if (typeof window === 'undefined') {
             })
             : r;
         event.respondWith(
-            fetch(request)
+            resource(request)
                 .then((response) => {
                     if (response.status === 0) {
                         return response;

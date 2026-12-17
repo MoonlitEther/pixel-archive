@@ -61,6 +61,7 @@ let playModule = null;
 let currentName = "";
 let bootGen = 0;
 let pendingFile = null;
+let waitingForFrames = false;
 
 const statusEl = document.getElementById("status");
 const banner = document.getElementById("banner");
@@ -124,10 +125,12 @@ function onLog(line) {
   const version = text.match(/Play! - Version\s+(\S+)/);
   if (version) versionEl.textContent = "Play! " + version[1];
   if (text.includes("Failed to start")) {
+    waitingForFrames = false;
     setStatus("게임 이미지를 시작하지 못했습니다. 아래 실행 로그를 확인해 주세요.", "error");
     showBanner("게임 실행 실패", "파일 형식을 확인하고 실행 로그를 열어 보세요.");
   } else if (text.includes("Starting")) {
-    setStatus(`「${currentName}」 실행 중입니다. 이제 플레이할 수 있어요.`, "running");
+    waitingForFrames = true;
+    setStatus("디스크에서 부팅 중입니다. 첫 프레임을 기다리고 있습니다.", "pending");
     hideBanner();
   }
 }
@@ -381,6 +384,9 @@ class DiscImageDevice {
       if (bytes.length < size) heap.fill(0, dstPtr + bytes.length, dstPtr + size);
       this.doneFlag = true;
     }).catch((err) => {
+      waitingForFrames = false;
+      setStatus("디스크 읽기 실패 · "+err.message,"error");
+      showBanner("디스크 읽기 실패", "파일 상태를 확인하고 다시 열어 주세요.");
       console.error(err);
       this.module.HEAPU8.fill(0, dstPtr, dstPtr + size);
       this.doneFlag = true;
@@ -416,6 +422,7 @@ async function bootFile(file) {
     return;
   }
   const gen = ++bootGen;
+  waitingForFrames = false;
   currentName = file.name;
   releaseAll();
   setStatus(`「${file.name}」 실행 중… 처음 몇 초는 화면이 비어 있을 수 있습니다.`, "pending");
@@ -490,10 +497,13 @@ async function startEmulator() {
   const playUrl = new URL("Play.js?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
   const Play = (await import(playUrl)).default;
   playModule = await Play({
+    wasmBinary: document.documentElement.hasAttribute("data-play-visitor") ? window.pixelPlayBinary : undefined,
     locateFile(path) {
       return new URL(path + "?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
     },
-    mainScriptUrlOrBlob: playUrl,
+    // Worker entry points must share the page's cross-origin isolation policy.
+    mainScriptUrlOrBlob: document.documentElement.hasAttribute("data-play-visitor")
+      ? new URL("./play-worker.js?v=6", location.href).href : playUrl,
     print: (...args) => onLog(args.join(" ")),
     printErr: (...args) => onLog(args.join(" ")),
   });
@@ -505,6 +515,10 @@ async function startEmulator() {
     try {
       const frames = playModule.getFrames();
       playModule.clearStats();
+      if (waitingForFrames && frames > 0) {
+        waitingForFrames = false;
+        setStatus(`「${currentName}」 프레임 출력 중입니다.`, "running");
+      }
       fpsEl.textContent = frames + " FPS";
     } catch (err) { /* stats are optional */ }
   }, 1000);
