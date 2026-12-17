@@ -290,12 +290,15 @@ function pollPads() {
     }
   }
   if (!pad) {
-    padStateEl.textContent = "";
-    releasePrefix("pad:");
+    if (padStateEl.textContent) {
+      padStateEl.textContent = "";
+      releasePrefix("pad:");
+    }
   } else {
-    padStateEl.textContent = pad.mapping === "standard"
+    const padLabel = pad.mapping === "standard"
       ? "게임패드 연결됨"
       : "게임패드 연결됨 · 버튼 배열이 표준과 다름";
+    if (padStateEl.textContent !== padLabel) padStateEl.textContent = padLabel;
     for (const [index, code] of Object.entries(PAD_BUTTONS)) {
       const button = pad.buttons[Number(index)];
       const pressed = !!(button && (button.pressed || button.value > 0.4));
@@ -319,6 +322,8 @@ function savedTouch() {
 }
 
 function setTouch(on, persist) {
+  if (!on) { releasePrefix("touch:"); releasePrefix("stick:"); }
+  stage.classList.toggle("has-pad",on);
   overlay.hidden = !on;
   touchBtn.setAttribute("aria-pressed", on ? "true" : "false");
   touchBtn.textContent = on ? "터치패드 숨기기" : "터치패드 표시";
@@ -445,6 +450,7 @@ async function bootFile(file) {
     } else {
       playModule.discImageDevice.setFile(file);
       playModule.bootDiscImage(file.name);
+      if (window.pixelUseDirect !== undefined) parent.pixelBootSent?.(window);
     }
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
@@ -456,7 +462,9 @@ async function bootFile(file) {
 function hasWebGL2() {
   try {
     const canvas = document.createElement("canvas");
-    return !!canvas.getContext("webgl2");
+    const gl = canvas.getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
   } catch (err) {
     return false;
   }
@@ -495,31 +503,44 @@ async function startEmulator() {
   showBanner("에뮬레이터 불러오는 중", "Play! 버전 " + EMULATOR_VERSION + ".");
   const base = new URL("./emulator/", document.baseURI);
   const playUrl = new URL("Play.js?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
-  const Play = (await import(playUrl)).default;
+  const visitor = document.documentElement.hasAttribute("data-play-visitor");
+  const direct = visitor && window.pixelUseDirect;
+  const glue = await import(playUrl + (direct ? "&jit=7" : ""));
+  const Play = glue.default;
+  if (visitor) statusEl.dataset.jit = glue.directJit ? "direct" : "stock";
   playModule = await Play({
+    // The pinned VM grows to ~157 MiB before its first disc read. Avoid
+    // repeated shared-memory growth while its six threads are starting.
+    ...(direct ? {INITIAL_MEMORY: 168 * 1024 * 1024} : {}),
     wasmBinary: document.documentElement.hasAttribute("data-play-visitor") ? window.pixelPlayBinary : undefined,
     locateFile(path) {
       return new URL(path + "?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
     },
     // Worker entry points must share the page's cross-origin isolation policy.
     mainScriptUrlOrBlob: document.documentElement.hasAttribute("data-play-visitor")
-      ? new URL("./play-worker.js?v=6", location.href).href : playUrl,
+      ? new URL(direct ? "./play-worker.js?v=7" : "./stock-worker.js?v=7", location.href).href : playUrl,
     print: (...args) => onLog(args.join(" ")),
     printErr: (...args) => onLog(args.join(" ")),
   });
   try { playModule.FS.mkdir("/work"); } catch (err) { /* already exists */ }
   playModule.discImageDevice = new DiscImageDevice(playModule);
   playModule.ccall("initVm", "", [], []);
+  let lastSample = performance.now();
   setInterval(() => {
     if (!playModule) return;
     try {
       const frames = playModule.getFrames();
       playModule.clearStats();
+      const now = performance.now();
+      const elapsed = Math.max(1,now-lastSample);
+      lastSample = now;
+      fpsEl.dataset.frames = String(frames);
+      fpsEl.dataset.ms = String(elapsed);
       if (waitingForFrames && frames > 0) {
         waitingForFrames = false;
         setStatus(`「${currentName}」 프레임 출력 중입니다.`, "running");
       }
-      fpsEl.textContent = frames + " FPS";
+      fpsEl.textContent = Math.round(frames*1000/elapsed) + " FPS";
     } catch (err) { /* stats are optional */ }
   }, 1000);
   setStatus("에뮬레이터 준비 완료. 보유한 게임 파일을 선택하세요.", "ready");

@@ -3,7 +3,7 @@
 const sector = 2048, block = 128 * 1024;
 export function visitorDisc(disc) {
   const pages = new Map();
-  const metrics = {reads:0, misses:0, bytes:0, error:""};
+  const metrics = {reads:0, waitMs:0, misses:0, bytes:0, error:""};
   async function page(index) {
     const at = index*block, end = Math.min(at+block,disc.size);
     let entry = pages.get(index);
@@ -11,7 +11,7 @@ export function visitorDisc(disc) {
     else {
       metrics.misses++;
       entry = (async () => {
-        const data = await (await disc.slice(at,end)).arrayBuffer();
+        const data = disc.readBuffer ? await disc.readBuffer(at,end) : await disc.slice(at,end).arrayBuffer();
         if (data.byteLength !== end-at) throw Error("디스크 일부를 읽지 못했습니다.");
         return new Uint8Array(data);
       })();
@@ -25,6 +25,7 @@ export function visitorDisc(disc) {
     if (!Number.isSafeInteger(at) || at < 0 || !Number.isSafeInteger(end) || end < at || end-at > 8*1024*1024)
       throw Error("디스크 요청 범위가 잘못되었습니다.");
     end = Math.min(disc.size,end);
+    const started=performance.now();
     const out = new Uint8Array(Math.max(0,end-at));
     metrics.reads++;
     if (end-at===6 && at%sector===0 && disc.size>=2295104*sector) {
@@ -38,6 +39,7 @@ export function visitorDisc(disc) {
       out.set(data.subarray(local,local+n),offset);
       at+=n; offset+=n;
     }
+    metrics.waitMs+=performance.now()-started;
     return out;
   }
   return {

@@ -7,7 +7,7 @@
   <title>갓 오브 워 2 · PS2 플레이어 | PIXEL ARCHIVE</title>
   <link rel="stylesheet" href="../ps2/app.css">
   <script>window.coi={quiet:true,coepCredentialless:()=>false}</script>
-  <script src="./coi-serviceworker.js?v=6"></script>
+  <script src="./coi-serviceworker.js?v=7"></script>
   <style>
     [hidden]{display:none!important} a{color:var(--teal)} h1,h2,p{word-break:keep-all;overflow-wrap:anywhere}
     h1{margin:10px 0} h2{font-size:1.08rem;margin:0 0 12px} p,li{line-height:1.55;color:var(--muted)}
@@ -34,7 +34,16 @@
     #result:empty{display:none}
     #result{overflow-wrap:anywhere}
     #capabilities{margin-bottom:14px}
-    #live{flex:1}
+    #live{flex:1;min-width:0;overflow-wrap:anywhere}
+    #player iframe{min-height:0;display:block}
+    #toolbar{padding-right:8px;padding-left:10px}
+    #stop{white-space:nowrap}
+    #preset{max-width:100%;border-radius:10px;padding:8px;border:1px solid var(--line);background:#222838;color:inherit;font:inherit}
+    #options{margin-bottom:18px}
+    #options label{margin-right:8px}
+    #options p{color:var(--muted);font-size:.86rem;margin:6px 0 0}
+    @media(max-width:460px){#toolbar{font-size:12px}#stop{padding:0 4px}}
+    @media(max-height:500px){#stop{min-height:32px}}
   </style>
 </head>
 <body>
@@ -49,6 +58,15 @@
   <section class="panel">
     <p id="quick-note">ISO 또는 DVD CHD를 선택하면 Play!에서 자동으로 시작합니다. 별도 설치 없이 기기에서 실행하며 기종과 게임에 따라 느리거나 부팅에 실패할 수 있습니다.</p>
     <p id="custom-note" hidden>디스크와 이 디스크로 만든 개인 빌드를 선택하세요. Web Recomp는 기본 해상도 1배로 시작합니다.</p>
+    <div id="options">
+      <label for="preset">실행 설정</label>
+      <select id="preset">
+        <option value="direct">기본 · 연산 최적화</option>
+        <option value="half">저부하 · EE 50% (실험)</option>
+        <option value="stock">호환 · 기존 엔진</option>
+      </select>
+      <p id="description">느리면 플레이어를 닫고 저부하로 바꿔 같은 디스크를 다시 실행하세요.</p>
+    </div>
     <h2><label for="disc">게임 디스크</label></h2>
     <input type="file" id="disc" accept=".iso,.chd" disabled>
     <p class="helptext">파일은 기기에서만 읽습니다. CHD는 <code>createdvd</code>로 만든 독립형 v5를 선택하세요. ZIP은 먼저 풀어 주세요.</p>
@@ -58,7 +76,7 @@
   <pre id="report" aria-live="polite"></pre>
   <details class="panel" id="tips">
     <summary>조작과 실행 도움말</summary>
-    <p>모바일은 화면 아래 터치패드 버튼으로 조작기를 켤 수 있습니다. PC에서는 게임패드 또는 키보드를 사용하세요. 게임 화면을 한 번 누르면 소리와 입력을 활성화할 수 있습니다.</p>
+    <p>세로에서는 화면 아래, 가로에서는 좌우에 조작기가 표시됩니다. 플레이어를 닫으면 평균 FPS와 디스크 읽기 시간을 볼 수 있습니다. PC에서는 게임패드 또는 키보드를 사용하세요. 게임 화면을 한 번 누르면 소리와 입력을 활성화할 수 있습니다.</p>
     <p>Play! 키보드 · Enter 시작, Z 엑스, X 동그라미, A 네모, S 세모, T·F·G·H 왼쪽 스틱. <a href="../ps2/" target="_blank" rel="noopener">전체 조작표</a></p>
     <p>처음에는 WebGL 2와 브라우저 격리가 필요합니다. 최신 Chrome 또는 Edge에서 여세요. 실행이 느리면 개인 빌드를 준비해 Web Recomp를 시도할 수 있습니다.</p>
     <p>일반 실행에는 <a href="https://purei.org/">Play!</a> 웹 엔진을 사용합니다. 다음 실행을 위해 공개 엔진 파일만 캐시합니다. 게임과 BIOS는 제공하지 않습니다. 본인 소유의 디스크를 사용하세요.</p>
@@ -94,6 +112,6 @@
 <section id="player" hidden>
   <div id="toolbar"><span id="live"></span><button id="stop">플레이어 닫기 ×</button></div>
 </section>
-<script type="module" src="./lab.js?v=6"></script>
+<script type="module" src="./lab.js?v=7"></script>
 </body>
 </html>

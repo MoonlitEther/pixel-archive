@@ -28,17 +28,26 @@ export async function layerHint(disc,pvd) {
   return 0;
 }
 
-// Specialize only the search start in a temporary copy of the pinned upstream
+// Specialize the search start and optional EE clock ratio in a temporary copy of the pinned upstream
 // core. Keep Play!'s own signature check and second filesystem setup intact.
 // No generated binary, game or disc-derived data is published or persisted.
-export async function fastCore(url,lba) {
-  if (!Number.isInteger(lba) || lba<=0 || lba>0xffffff) return undefined;
+export async function fastCore(url,lba,half=false) {
+  if (!Number.isInteger(lba) || lba<0 || lba>0xffffff) return undefined;
   const r=await fetch(url);
   if (!r.ok) return undefined;
   const data=new Uint8Array(await r.arrayBuffer());
   const digest=await crypto.subtle.digest("SHA-256",data);
   const hex=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
   if (hex!==playHash) return undefined;
+  if (half) {
+    // CPS2VM::Reset sets EE numerator/denominator at offsets 312/316,
+    // then calls ReloadFrameRateLimit, which recalculates IOP and audio timing.
+    // Change only that initial 1:1 to 1:2. Never change the frame counter.
+    const init=[0x42,0x81,0x80,0x80,0x80,0x10,0x37,3,0xb8,2,0x20,0,0x10,0xed,7];
+    if (!init.every((b,i)=>data[0x4d809+i]===b)) return undefined;
+    data[0x4d80e]=0x20;
+  }
+  if (!lba) return WebAssembly.validate(data) ? data : undefined;
   const off=0x1d7c3d;
   // local.get 5 / i32.const 7 / i32.mul / i32.const 20 / i32.div_u
   const expected=[0x20,5,0x41,7,0x6c,0x41,20,0x6e,0x22,3,0xad,0x42,11,0x86];

@@ -54,26 +54,54 @@ if (typeof window === 'undefined') {
       ["Play.js","5599ff16ae5e3534f9b779736aedfa20661821d57be7f03e587e31ef8d090317"],
       ["Play.wasm","c7cdaee26e8fd0a3aab50cfe27ac6ec5ca2bfba0cc5962958b07d739c1a73ab3"]
     ].map(([name,hash]) => [new URL("../ps2/emulator/"+name+"?v=0.77-13-gd44bfa18",self.registration.scope).href,hash]));
+    // Only for the visitor player and the pinned d44bfa18 glue + core.
+    // Register the existing Wasm functions directly for Play!'s JIT. These
+    // signatures match Play.wasm's exports and ui_js/Ps2VmJs.cpp exactly.
+    // No per-instruction JS trampoline or i64 conversion for these helpers.
+    const directURL=new URL("../ps2/emulator/Play.js?v=0.77-13-gd44bfa18&jit=7",self.registration.scope).href;
+    const helpers={
+        "_EmptyBlockHandler:vi":"Rc",
+        "_MemoryUtils_GetByteProxy:iii":"Sc","_MemoryUtils_GetHalfProxy:iii":"Tc",
+        "_MemoryUtils_GetWordProxy:iii":"Uc","_MemoryUtils_GetDoubleProxy:jii":"Vc",
+        "_MemoryUtils_SetByteProxy:viii":"Wc","_MemoryUtils_SetHalfProxy:viii":"Xc",
+        "_MemoryUtils_SetWordProxy:viii":"Yc","_MemoryUtils_SetDoubleProxy:viji":"Zc",
+        "_LWL_Proxy:iiii":"_c","_LWR_Proxy:iiii":"$c",
+        "_LDL_Proxy:jiji":"ad","_LDR_Proxy:jiji":"bd",
+        "_SWL_Proxy:viii":"cd","_SWR_Proxy:viii":"dd",
+        "_SDL_Proxy:viji":"ed","_SDR_Proxy:viji":"fd"
+    };
+    async function directHelpers(response) {
+        const text=await response.clone().text();
+        const target="let wrappedFct=convertJsFunctionToWasm(fct,fctSig);";
+        if(!text.includes(target)) return response;
+        const code='let direct=wasmExports[('+JSON.stringify(helpers)+')[fctName+":"+fctSig]];'+
+          'let wrappedFct=direct||convertJsFunctionToWasm(fct,fctSig);';
+        return new Response(text.replace("var pthreadPoolSize=2;","var pthreadPoolSize=6;").replace(target,()=>code)+"\nexport const directJit = true;\n",
+          {headers:{"Content-Type":"text/javascript; charset=utf-8","Cache-Control":"no-store"}});
+    }
     async function resource(request) {
-        const hash=engineFiles.get(request.url);
+        const direct=request.url===directURL;
+        const key=direct ? request.url.split("&")[0] : request.url;
+        const hash=engineFiles.get(key);
         if(!hash || request.method!=="GET" || request.headers.has("Range")) return fetch(request);
-        let cache;
-        try { cache=await caches.open("pixel-archive-ps2-engine-d44bfa18"); }
-        catch { return fetch(request); }
-        const hit=await cache.match(request).catch(()=>null);
-        const response=hit || await fetch(request);
+        let cache,hit;
+        try {
+            cache=await caches.open("pixel-archive-ps2-engine-d44bfa18");
+            hit=await cache.match(key);
+        } catch { /* Private browsing can disallow CacheStorage. */ }
+        const response=hit || await fetch(key);
         if(!response.ok) return response;
         const digest=await crypto.subtle.digest("SHA-256",await response.clone().arrayBuffer());
         const sum=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
         if(sum!==hash) {
             if(hit) {
-                await cache.delete(request).catch(()=>{});
+                await cache.delete(key).catch(()=>{});
                 return fetch(request,{cache:"reload"});
             }
             return response;
         }
-        if(!hit) await cache.put(request,response.clone()).catch(()=>{});
-        return response;
+        if(!hit && cache) await cache.put(key,response.clone()).catch(()=>{});
+        return direct ? directHelpers(response) : response;
     }
 
     self.addEventListener("install", () => self.skipWaiting());

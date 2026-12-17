@@ -1,9 +1,23 @@
 // Decode DVD CHDs in a dedicated worker. Only file slices reach the decoder.
 let file, api, logical;
 const reader = new FileReaderSync();
+// A CHD page often spans many consecutive compressed hunks. Avoid one
+// synchronous FileReader trip per hunk. Only the active disc owns this window.
+let opened=false, startAt=0, windowBytes=new ArrayBuffer(0);
 function read(offset, dst, length) {
   const start = Number(offset);
   if (!Number.isSafeInteger(start) || start < 0 || start + length > file.size) return 0;
+  if (opened && length<=65536) {
+    if (start<startAt || start+length>startAt+windowBytes.byteLength) {
+      const end=Math.min(file.size,start+262144);
+      const next=reader.readAsArrayBuffer(file.slice(start,end));
+      if (next.byteLength!==end-start) return 0;
+      startAt=start;
+      windowBytes=next;
+    }
+    new Uint8Array(api.memory.buffer,dst,length).set(new Uint8Array(windowBytes,start-startAt,length));
+    return 1;
+  }
   const data = reader.readAsArrayBuffer(file.slice(start,start + length));
   if (data.byteLength !== length) return 0;
   new Uint8Array(api.memory.buffer,dst,length).set(new Uint8Array(data));
@@ -30,6 +44,7 @@ async function open(input) {
   const result = Number(api.openDVD(BigInt(file.size)));
   if (result !== logical) throw Error("DVD CHD를 열지 못했습니다. 파일 형식과 손상 여부를 확인하세요 ("+result+").");
   const rawSha1 = Array.from(new Uint8Array(head.buffer,64,20),x=>x.toString(16).padStart(2,"0")).join("");
+  opened=true;
   return {size:logical,rawSha1:/^0+$/.test(rawSha1) ? null : rawSha1};
 }
 function decode(at,length) {

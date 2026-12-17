@@ -1,0 +1,113 @@
+/* The player lives in an iframe. Measure its viewport, not the outer window. */
+html,body{height:100%;overflow:hidden}
+#stage{
+  --bar:48px;
+  --room:calc(100dvh - var(--bar));
+  width:100%;height:100dvh;min-height:0;
+  border:0;border-radius:0;box-shadow:none;position:relative;
+  display:grid;grid-template-rows:minmax(0,1fr) var(--bar);
+  background:#070a10;justify-content:stretch;
+}
+#stage #canvas-wrap{
+  align-self:center;
+  width:min(100%,calc(var(--room) * 4 / 3));height:auto;max-height:none;
+  flex:none;aspect-ratio:4/3;
+}
+#stage .hud,#stage .version{display:none}
+#stage .stage-actions{
+  display:flex;justify-content:center;gap:10px;flex-wrap:nowrap;
+  padding:4px 6px;background:#0d1119;border-top:1px solid #262e3d;
+}
+#stage .stage-actions button{min-height:36px;padding:6px 14px;font-size:13px}
+#stage .stage-actions button[aria-pressed=true]{color:#ffcf78;border-color:#6f5935}
+#stage.has-pad{
+  --screen:min(100vw,calc(var(--room) * .84));
+  grid-template-rows:auto minmax(0,1fr) var(--bar);
+}
+#stage.has-pad #canvas-wrap{width:var(--screen)}
+#overlay{
+  position:relative;inset:auto;container-type:size;
+  background:radial-gradient(ellipse at 50% 0%,#1b2332,#0e121c 74%);
+  border-top:1px solid #333b4c;
+  padding:clamp(6px,2dvh,20px) clamp(8px,4vw,40px);
+  gap:0;touch-action:none;
+}
+#overlay .shoulder-row,#overlay .pad-row,#overlay .stick-row{
+  width:min(100%,640px);margin-inline:auto;gap:4px;
+}
+#overlay .sys,#overlay .shoulder-group{display:flex;flex-direction:row;gap:4px}
+#overlay button,#overlay .stick{
+  background:linear-gradient(#2a3241,#181f2b);border:1px solid #475163;
+  color:#f5f6fa;box-shadow:inset 0 1px 0 #ffffff0f,0 3px 0 #090d14;
+  font-weight:650;
+}
+#overlay .shoulder-group button,#overlay button.mini,#overlay .sys button{
+  width:min(13vw,68px);height:min(14cqh,46px);border-radius:12px;
+  font-size:clamp(10px,3vw,14px);
+}
+#overlay .sys button{
+  width:min(16vw,76px);font-size:clamp(9px,2.65vw,12px);color:#c9d1df;
+  border-radius:24px;
+}
+#overlay .dpad,#overlay .face{
+  --key:min(13.8vw,15.5cqh,64px);
+  grid-template-columns:repeat(3,var(--key));grid-template-rows:repeat(3,var(--key));
+  gap:min(1vw,4px);
+}
+#overlay .dpad button{border-radius:32%;font-size:clamp(13px,6cqh,20px)}
+#overlay .face button{font-size:clamp(20px,9cqh,30px)}
+#overlay .tri{color:#79e1bd}
+#overlay .sq{color:#e89acd}
+#overlay .cir{color:#ff8d83}
+#overlay .ex{color:#95bcff}
+#overlay .stick{
+  width:min(28vw,29cqh,128px);height:min(28vw,29cqh,128px);
+  background:#0b1019;box-shadow:inset 0 3px 8px #0008;border-color:#374258;
+}
+#overlay .nub{width:57%;height:57%;color:#ebeff7;background:#364258;border:1px solid #536078}
+#overlay button.held,#overlay .stick.deflected .nub{
+  background:#ffc45b;color:#251a09;border-color:#ffe2ad;box-shadow:none;
+}
+/* Wide phones put each half of the controller in a dedicated side rail. */
+@media (min-aspect-ratio: 6/5) {
+  #stage.has-pad{
+    --rail:min(24vw,52dvh,232px);
+    --screen:min(calc(100vw - 2 * var(--rail)),calc(var(--room) * 4 / 3));
+    grid-template-rows:minmax(0,1fr) var(--bar);
+  }
+  #stage.has-pad #canvas-wrap{grid-area:1/1}
+  #stage.has-pad .stage-actions{grid-area:2/1}
+  #stage.has-pad #overlay{
+    grid-area:1/1/3/2;position:absolute;inset:0;background:none;border:0;
+    padding:8px;pointer-events:none;
+  }
+  #overlay .shoulder-row,#overlay .stick-row,#overlay .pad-row{
+    width:100%;max-width:none;
+  }
+  #overlay .shoulder-group,#overlay .face,#overlay .dpad{
+    width:calc(var(--rail) - 16px);justify-content:center;
+  }
+  #overlay .shoulder-group button,#overlay .mini,#overlay .sys button{
+    width:min(calc(var(--rail) * .45 - 8px),74px);height:min(14cqh,42px);
+    font-size:clamp(10px,4cqh,14px);
+  }
+  #overlay .sys{
+    position:absolute;top:calc(14% + 8px);left:8px;right:8px;
+    justify-content:space-between;pointer-events:none;
+  }
+  #overlay .sys button{width:calc(var(--rail) - 16px);height:min(12cqh,36px)}
+  #overlay .pad-row{position:absolute;left:8px;right:8px;top:53%;transform:translateY(-50%);width:auto}
+  #overlay .face,#overlay .dpad{
+    --key:min(calc((var(--rail) - 22px) / 3),13cqh,60px);gap:3px;
+  }
+  #overlay .stick-row{justify-content:space-between}
+  #overlay .stick{width:min(calc(var(--rail) * .6 - 8px),22cqh,110px);height:auto;aspect-ratio:1}
+  #overlay .stick-row .mini{position:absolute;bottom:6%;width:min(calc(var(--rail) * .35 - 6px),68px)}
+  #overlay .mini[data-code=Key3]{right:calc(100% - var(--rail) + 8px)}
+  #overlay .mini[data-code=Key0]{left:calc(100% - var(--rail) + 8px)}
+  #stage.has-pad .stage-actions button{padding:4px 8px;font-size:clamp(10px,2.1vw,13px)}
+}
+@media(max-height:360px){
+  #stage{--bar:40px}
+  #stage .stage-actions button{min-height:31px;padding:4px 8px}
+}

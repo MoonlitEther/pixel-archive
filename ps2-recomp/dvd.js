@@ -1,5 +1,5 @@
 export function openCHD(file) {
-  const worker = new Worker(new URL("./dvd-worker.js?v=1",import.meta.url));
+  const worker = new Worker(new URL("./dvd-worker.js?v=7",import.meta.url));
   const pending = new Map();
   let seq = 0, failure;
   function close(reason = Error("디스크 선택이 변경됐습니다.")) {
@@ -29,6 +29,7 @@ export function openCHD(file) {
   }
   const ready = request({input:file}).then(({size,rawSha1}) => ({
     size, rawSha1, compressed:true,
+    readBuffer(start,end) { return request({at:start,length:end-start}); },
     async slice(start,end = size) {
       if (start < 0) start = size + start;
       return new Blob([await request({at:start,length:end-start})]);

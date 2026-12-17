@@ -6,13 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PIXEL ARCHIVE · Play!</title>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="../ps2-recomp/pad.css?v=7">
   <style>
     body{background:#040509;padding:0}
-    .stage{border:0;border-radius:0;min-height:100dvh;display:flex;flex-direction:column;justify-content:center}
-    .stage .canvas-wrap{width:min(100%,calc((100dvh - 66px) * 4 / 3))}
-    .stage-actions{justify-content:center;gap:8px;padding:8px}
-    .stage-actions button{min-height:38px;padding:6px 12px;font-size:.87rem}
-    .version{font-size:11px}
     #hint{margin:1em;text-align:center}
     [hidden]{display:none!important}
     @media(max-width:480px){.version{display:none}}
@@ -25,6 +21,28 @@
   <p id="status"></p><pre id="log"></pre>
 </div>
 <script type="module">
+  // The pinned shell does not export shutdown(). Own its pthreads in
+  // this isolated player frame so closing a session can stop busy loops
+  // immediately, even if the browser retains the detached frame for GC.
+  const threads = new Set();
+  let closed=false;
+  window.Worker = class extends Worker {
+    constructor(...args) {
+      if (closed) throw Error("플레이어를 닫았습니다.");
+      super(...args);
+      threads.add(this);
+    }
+    terminate() { threads.delete(this); super.terminate(); }
+  };
+  window.closeVisitor = () => {
+    if (closed) return;
+    closed=true;
+    for (const thread of threads) thread.terminate();
+    const canvas=document.getElementById("outputCanvas");
+    if (window.__ps2?.module) canvas?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    window.pixelPlayBinary=undefined;
+  };
+  addEventListener("pagehide",e=>{ if (!e.persisted) window.closeVisitor(); });
   const hint = document.getElementById("hint");
   try {
     if (window===parent || !crossOriginIsolated) throw Error("PLAY 채널에서 다시 열어 주세요.");
@@ -37,16 +55,20 @@
     const stage=template.getElementById("stage");
     if (!stage) throw Error("조작 화면을 찾지 못했습니다.");
     document.body.append(document.importNode(stage,true));
+    const stageEl=document.getElementById("stage");
+    stageEl.insertBefore(document.getElementById("overlay"),stageEl.querySelector(".stage-actions"));
     hint.hidden=true;
     parent.pixelVisitorReady(window);
-    if (file.layer) {
-      const {fastCore}=await import(new URL("./dvd9.js?v=6",location.href));
+    if (file.layer || file.half || file.direct) {
+      const {fastCore}=await import(new URL("./dvd9.js?v=7",location.href));
       try {
-        window.pixelPlayBinary=await fastCore(new URL("emulator/Play.wasm?v=0.77-13-gd44bfa18",document.baseURI),file.layer);
-        file.metrics.layerHint=!!window.pixelPlayBinary;
+        window.pixelPlayBinary=await fastCore(new URL("emulator/Play.wasm?v=0.77-13-gd44bfa18",document.baseURI),file.layer,file.half);
+        file.metrics.layerHint=!!(file.layer && window.pixelPlayBinary);
+        file.metrics.half=!!(file.half && window.pixelPlayBinary);
       } catch { /* Keep the upstream scan on an unavailable optimization. */ }
     }
-    await import("../ps2/app.js?v=6");
+    window.pixelUseDirect=!!(file.direct && window.pixelPlayBinary);
+    await import("../ps2/app.js?v=7");
     await window.__ps2.bootFile(file);
     document.getElementById("outputCanvas").focus();
   } catch(e) {
