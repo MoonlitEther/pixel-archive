@@ -1,8 +1,20 @@
 /*! coi-serviceworker v0.1.7 - Guido Zuidhof and contributors, licensed under MIT */
 let coepCredentialless = false;
 
-async function askFile(client,session,name){
- return new Promise(resolve=>{const c=new MessageChannel();const finish=v=>{clearTimeout(timer);c.port1.close();resolve(v instanceof Blob?v:null)};const timer=setTimeout(()=>finish(null),1500);c.port1.onmessage=e=>finish(e.data);try{client.postMessage({type:"local-recomp-file",session,name},[c.port2])}catch{finish(null)}});
+async function askFile(client,session,name,request) {
+ return new Promise(resolve=>{
+   const c=new MessageChannel();
+   const finish=v=>{
+     clearTimeout(timer);
+     c.port1.close();
+     resolve(v instanceof Blob || (name==="disc.iso" && v?.dvd && Number.isSafeInteger(v.size)) ? v : null);
+   };
+   const timer=setTimeout(()=>finish(null),name==="disc.iso"?10000:1500);
+   c.port1.onmessage=e=>finish(e.data);
+   try {
+     client.postMessage({type:"local-recomp-file",session,name,method:request.method,range:request.headers.get("Range")},[c.port2]);
+   } catch { finish(null); }
+ });
 }
 async function localFile(request,session,name){
  const headers=new Headers({"Cross-Origin-Opener-Policy":"same-origin","Cross-Origin-Embedder-Policy":"require-corp","Cross-Origin-Resource-Policy":"same-origin","Cache-Control":"no-store","Accept-Ranges":"bytes"});
@@ -11,7 +23,11 @@ async function localFile(request,session,name){
  const clients=await self.clients.matchAll({type:"window",includeUncontrolled:true});
  const base=new URL(self.registration.scope);
  const owners=clients.filter(c=>{const u=new URL(c.url);return u.origin===base.origin&&(u.pathname===base.pathname||u.pathname===base.pathname+"index.html")});
- const candidates=await Promise.all(owners.map(c=>askFile(c,session,name)));const file=candidates.find(Boolean);
+ const file=await Promise.any(owners.map(async c=>{
+   const result=await askFile(c,session,name,request);
+   if(!result)throw Error("no session");
+   return result;
+ })).catch(()=>null);
  if(!file)return error(404,null);
  const types={html:"text/html; charset=utf-8",js:"text/javascript",mjs:"text/javascript",wasm:"application/wasm",data:"application/octet-stream",iso:"application/octet-stream",css:"text/css",txt:"text/plain"};
  headers.set("Content-Type",types[name.split(".").pop()]||"application/octet-stream");
@@ -26,7 +42,9 @@ async function localFile(request,session,name){
  const start=m[1]?Number(m[1]):Math.max(0,size-Number(m[2]));const end=m[1]&&m[2]?Math.min(size-1,Number(m[2])):size-1;
  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start)return bad();
  if(name==="disc.iso" && end-start+1>8*1024*1024)return bad();
- headers.set("Content-Range","bytes "+start+"-"+end+"/"+size);headers.set("Content-Length",String(end-start+1));return new Response(file.slice(start,end+1),{status:206,headers});
+ const part=file.dvd?file.part:file.slice(start,end+1);
+ if(!(part instanceof Blob)||part.size!==end-start+1)return error(502,null);
+ headers.set("Content-Range","bytes "+start+"-"+end+"/"+size);headers.set("Content-Length",String(end-start+1));return new Response(part,{status:206,headers});
 }
 
 if (typeof window === 'undefined') {

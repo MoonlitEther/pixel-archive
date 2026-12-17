@@ -1,3 +1,42 @@
+import {openCHD} from "./dvd.js?v=1";
+// Returning visitors may still be controlled by the ISO-only worker.
+const workerURL = new URL("./coi-serviceworker.js?v=5",location.href).href;
+const sw = navigator.serviceWorker;
+const upgraded = sw?.controller && sw.controller.scriptURL !== workerURL
+  ? sw.register(workerURL,{updateViaCache:"none"}).then(() => {
+      if (sw.controller?.scriptURL === workerURL) return true;
+      return new Promise(resolve => {
+        const check = () => {
+          if (sw.controller?.scriptURL === workerURL) finish(true);
+        };
+        const timer = setTimeout(() => finish(false),12000);
+        function finish(ok) { clearTimeout(timer); sw.removeEventListener("controllerchange",check); resolve(ok); }
+        sw.addEventListener("controllerchange",check);
+        check();
+      });
+    }).catch(() => false)
+  : Promise.resolve(true);
+let dvd = null;
+function currentDisc() {
+  const input = $("disc").files[0];
+  if (input && /\.chd$/i.test(input.name)) {
+    if (!dvd) dvd = openCHD(input);
+    return dvd.ready;
+  }
+  if (!input || !/\.iso$/i.test(input.name)) throw Error("원본 ISO 또는 DVD 방식의 CHD를 선택하세요.");
+  return input;
+}
+async function readBytes(file,start,end) {
+  return new Uint8Array(await (await file.slice(start,end)).arrayBuffer());
+}
+function interval(range,size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range || "");
+  if (!m || !(m[1] || m[2])) return null;
+  const start = m[1] ? Number(m[1]) : Math.max(0,size-Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(size-1,Number(m[2])) : size-1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || end-start+1 > 8*MiB) return null;
+  return {start,end};
+}
 const $ = id => document.getElementById(id);
 const required = ["ps2web.html", "ps2web.js", "ps2web.wasm", "ps2web.data"];
 const MiB = 1024 ** 2;
@@ -40,8 +79,7 @@ async function sha(blob) {
   return Array.from(new Uint8Array(result), x => x.toString(16).padStart(2,"0")).join("");
 }
 async function inspect(disc) {
-  if (!disc || !/\.iso$/i.test(disc.name)) throw Error("압축을 푼 원본 ISO를 선택하세요.");
-  const pvd = new Uint8Array(await disc.slice(32768,34816).arrayBuffer());
+  const pvd = await readBytes(disc,32768,34816);
   if (pvd.length !== 2048 || pvd.slice(0,7).join() !== "1,67,68,48,48,49,1")
     throw Error("ISO9660 디스크 정보를 확인할 수 없습니다.");
   return pvd;
@@ -52,8 +90,11 @@ async function verify(files, disc, id) {
   if (manifest.size > MiB) throw Error("manifest.json 크기 오류");
   const m = JSON.parse(await manifest.text());
   if (m?.schema !== 1 || !m.iso || !m.files) throw Error("지원하지 않는 manifest.json입니다.");
-  if (disc.size !== m.iso.size || await sha(disc.slice(32768,34816)) !== m.iso.pvdSha256 ||
-      await sha(disc.slice(-2048)) !== m.iso.tailSha256)
+  const hasHash = !!(disc.rawSha1 && m.iso.rawSha1);
+  if (hasHash && disc.rawSha1 !== m.iso.rawSha1)
+    throw Error("CHD 헤더의 원본 디스크 SHA-1이 개인 빌드와 다릅니다. 같은 ISO로 만든 CHD를 선택하세요.");
+  if (disc.size !== m.iso.size || await sha(await disc.slice(32768,34816)) !== m.iso.pvdSha256 ||
+      await sha(await disc.slice(-2048)) !== m.iso.tailSha256)
     throw Error("빌드를 만들 때 사용한 ISO와 다릅니다. 원본과 지역판을 확인하세요.");
   for (const name of new Set([...Object.keys(m.files), ...files.keys()])) {
     if (["manifest.json","SHA256SUMS.txt"].includes(name)) continue;
@@ -63,6 +104,7 @@ async function verify(files, disc, id) {
     $("linkstatus").textContent = "SHA-256 검증 중 · " + name;
     if (await sha(f) !== m.files[name].sha256) throw Error("빌드 해시 불일치 · " + name);
   }
+  if (hasHash) return "빌드 SHA-256 일치 · CHD 헤더의 원본 SHA-1과 디스크 표본 일치";
   return "빌드 SHA-256 일치 · ISO 용량과 앞뒤 표본 일치 (전체 ISO 해시 제외)";
 }
 
@@ -82,19 +124,18 @@ function attachDisc(player) {
     if (method === "HEAD") return new player.Response(null,{headers});
     if (method !== "GET") return new player.Response(null,{status:405});
     const range = new player.Headers(init?.headers ?? req?.headers).get("Range");
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range || "");
-    const invalid = () => new player.Response(null,{status:416,headers:{"Content-Range":"bytes */"+file.size}});
-    if (!match || !(match[1] || match[2])) return invalid();
-    const start = match[1] ? Number(match[1]) : Math.max(0,file.size-Number(match[2]));
-    const end = match[1] && match[2] ? Math.min(file.size-1,Number(match[2])) : file.size-1;
-    const length = end-start+1;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || length < 1 || length > 8*MiB) return invalid();
+    const span = interval(range,file.size);
+    if (!span) return new player.Response(null,{status:416,headers:{"Content-Range":"bytes */"+file.size}});
+    const {start,end} = span, length = end-start+1;
+    let part;
+    try { part = file.compressed ? await file.slice(start,end+1) : file.slice(start,end+1); }
+    catch (e) { $("live").textContent = e.message; throw e; }
     reads++;
-    return new player.Response(file.slice(start,end+1),{status:206,headers:{
+    return new player.Response(part,{status:206,headers:{
       ...headers, "Content-Range":'bytes '+start+'-'+end+'/'+file.size, "Content-Length":String(length)
     }});
   };
-  $("live").textContent = "ISO 직접 연결 · 엔진 로딩 중";
+  $("live").textContent = (file.compressed ? "CHD" : "ISO") + " 직접 연결 · 엔진 로딩 중";
 }
 window.pixelConnectDisc = attachDisc;
 
@@ -108,11 +149,17 @@ async function playerHTML(html) {
   return new Blob([source.slice(0,pos),bridge,source.slice(pos)], {type:"text/html"});
 }
 
-navigator.serviceWorker?.addEventListener("message", e => {
+navigator.serviceWorker?.addEventListener("message", async e => {
   const d = e.data, port = e.ports[0];
   if (!port || d?.type !== "local-recomp-file") return;
-  port.postMessage(session?.id === d.session ? session.files.get(d.name) || null : null);
-  port.close();
+  const file = session?.id === d.session ? session.files.get(d.name) : null;
+  try {
+    if (!file?.compressed) { port.postMessage(file || null); return; }
+    const span = d.method === "GET" && interval(d.range,file.size);
+    const part = span ? await file.slice(span.start,span.end+1) : null;
+    port.postMessage({dvd:true,size:file.size,part});
+  } catch (e) { port.postMessage(null); }
+  finally { port.close(); }
 });
 function reset() {
   ++generation;
@@ -124,12 +171,17 @@ function reset() {
 }
 $("disc").onchange = async () => {
   reset();
+  dvd?.close(); dvd = null;
   const f = $("disc").files[0];
   $("result").textContent = "";
   if (!f) return;
   try {
-    await inspect(f);
-    if (f === $("disc").files[0]) $("result").textContent = (f.size / 2**30).toFixed(2) + " GiB · ISO9660 확인";
+    $("result").textContent = "디스크 확인 중…";
+    const disc = await currentDisc();
+    await inspect(disc);
+    if (f === $("disc").files[0]) $("result").textContent = (disc.compressed ?
+      "DVD CHD · " + Math.max(0.01, f.size / MiB).toFixed(2) + " MiB 압축 파일 · 원본 " : "ISO · ") +
+      (disc.size / MiB).toFixed(1) + " MiB · ISO9660 확인";
   } catch (e) { if (f === $("disc").files[0]) $("result").textContent = e.message; }
 };
 $("build").onchange = reset;
@@ -150,13 +202,15 @@ $("prepare").onclick = async () => {
   try {
     const missing = features().filter(([,v]) => !v).map(([n]) => n);
     if (missing.length) throw Error("필수 기능 미지원 · "+missing.join(", ")+"\n최신 Chrome 또는 Edge에서 새로고침하세요.");
-    const disc = $("disc").files[0], files = new Map();
+    const disc = await currentDisc(), files = new Map();
+    if (id !== generation) return;
     for (const f of $("build").files) {
       if (files.has(f.name)) throw Error("중복 파일 · "+f.name);
       if (!/^(?:ps2web\.(?:html|js|wasm|data)|[\w.-]+\.(?:worker\.js|mjs)|manifest\.json|SHA256SUMS\.txt)$/.test(f.name))
         throw Error("private-web 폴더의 빌드 파일만 선택하세요 · "+f.name);
       files.set(f.name,f);
     }
+    if (disc.compressed && !await upgraded && sw?.controller?.scriptURL !== workerURL) throw Error("CHD 지원 업데이트가 필요합니다. 새로고침하세요.");
     const pvd = await inspect(disc);
     for (const n of required) if (!files.get(n)?.size) throw Error("필수 파일 누락 · "+n);
     const magic = new Uint8Array(await files.get("ps2web.wasm").slice(0,8).arrayBuffer());
@@ -172,11 +226,11 @@ $("prepare").onclick = async () => {
     session = {id:key, files, url};
     const iso = new URL("disc.iso",url);
     const head = await fetch(iso,{method:"HEAD",cache:"no-store"});
-    if (!head.ok || Number(head.headers.get("Content-Length")) !== disc.size) throw Error("디스크 용량 인식 오류");
+    if (!head.ok || Number(head.headers.get("Content-Length")) !== disc.size) throw Error("디스크 연결 실패 · 새로고침 후 다시 선택하세요");
     const offsets = [disc.size-2048];
     if (disc.size >= 2**32+1024) offsets.push(2**32-1024);
     await Promise.all([probe(iso,disc.size,32768,pvd), probe(new URL("ps2web.wasm",url),files.get("ps2web.wasm").size,0,magic),
-      ...offsets.map(async at => probe(iso,disc.size,at,new Uint8Array(await disc.slice(at,at+2048).arrayBuffer())))]);
+      ...offsets.map(async at => probe(iso,disc.size,at,await readBytes(disc,at,at+2048)))]);
     if (id !== generation) return;
     status.textContent = detail + "\n부분 읽기 통과 · " + (offsets.length > 1 ? "4 GiB 경계 및 " : "") + "마지막 섹터 확인";
     $("run").hidden = false;
