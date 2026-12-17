@@ -6,6 +6,13 @@
      4) 책갈피 / 이어보기 / 현재 쪽 링크 복사(URL 직접 진입)
      5) 잡지 목차 드로어(실제 지면을 확인해 만든 섹션 목록)
      6) 우클릭·드래그·인쇄 방지 등 기존 열람 정책 유지
+   v1.38b: 모바일에서 글씨가 뭉개지던 두 원인을 고쳤다.
+     - 선명도 커널의 모서리 4칸이 -a라 합계가 1-4a(어두워짐)였던 것을 모서리 0·합계 1인
+       4방향 언샤프(0,-a,0,-a,1+4a,-a,0,-a,0)로 바로잡고, ImageData에 직접 적용한다.
+     - 캔버스에 CSS filter:url(#svgFilter)를 걸면 모바일 Chrome/WebView가 캔버스를 1x로
+       다시 래스터라이즈해 DPR 고해상도가 무력화되므로 SVG 필터를 완전히 걷어냈다.
+       밝기·대비는 해상도에 영향이 없는 CSS brightness()/contrast()만 쓴다.
+     - 캔버스 버퍼는 100% 보기에서도 max(pw*dpr, 원본 크기) 이상, 상한은 원본의 2배.
    index.html의 openMagazine()이 이 모듈로 넘긴다. 이 파일과 pa-magv-v138.css를 지우면 v1.37 동작으로 돌아간다. */
 (function () {
   'use strict';
@@ -92,12 +99,28 @@
     return m.dir + String(n).padStart(m.pad || 3, '0') + '.jpg';
   }
 
-  /* ── 선명도 커널: 강도에 따라 feConvolveMatrix 값을 다시 쓴다 ── */
-  function sharpenKernel(s) {
-    var a = (s / 100) * 1.2; /* 0 = 원본, 100 = 강한 언샤프 */
+  /* ── 선명도(v1.38b): 캔버스 ImageData 언샤프 ──
+     커널 [0, -a, 0 / -a, 1+4a, -a / 0, -a, 0] — 모서리는 0, 합계는 1이라
+     밝기(평균)가 그대로 유지된다. s=0이면 아무것도 하지 않는다.
+     a는 0~0.5: 기본 35에서 0.175(은은하게 또렷), 100에서 0.5(강한 언샤프). */
+  function sharpA(s) { return (clamp(Number(s) || 0, 0, 100) / 100) * 0.5; }
+
+  function unsharp(id, s) {
+    var a = sharpA(s);
+    if (!(a > 0)) return;
+    var w = id.width, h = id.height, d = id.data;
+    if (w < 3 || h < 3) return;
+    var src = new Uint8ClampedArray(d);
     var c = 1 + 4 * a;
-    var n = (-a).toFixed(3);
-    return [n, n, n, n, c.toFixed(3), n, n, n, n].join(' ');
+    for (var y = 1; y < h - 1; y++) {
+      var row = y * w, up = row - w, dn = row + w;
+      for (var x = 1; x < w - 1; x++) {
+        var i = (row + x) * 4, iu = (up + x) * 4, ib = (dn + x) * 4, iL = i - 4, iR = i + 4;
+        d[i] = src[i] * c - a * (src[iu] + src[ib] + src[iL] + src[iR]);
+        d[i + 1] = src[i + 1] * c - a * (src[iu + 1] + src[ib + 1] + src[iL + 1] + src[iR + 1]);
+        d[i + 2] = src[i + 2] * c - a * (src[iu + 2] + src[ib + 2] + src[iL + 2] + src[iR + 2]);
+      }
+    }
   }
 
   function close() {
@@ -128,13 +151,11 @@
     el.id = 'magv';
     el.style.setProperty('--mag-b', (adj.b / 100).toFixed(3));
     el.style.setProperty('--mag-c', (adj.c / 100).toFixed(3));
-    el.classList.toggle('sharpening', adj.s > 0);
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-modal', 'true');
     el.setAttribute('aria-label', m.title + ' 뷰어');
 
     el.innerHTML =
-      '<svg class="magv-defs" aria-hidden="true" focusable="false"><filter id="magvSharpen" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB"><feConvolveMatrix id="magvKernel" order="3" preserveAlpha="true" edgeMode="duplicate" kernelMatrix="' + sharpenKernel(adj.s) + '"/></filter></svg>' +
       '<div class="magv-top">' +
         '<div class="magv-head"><span class="kicker">MAGAZINE READER</span><strong>' + esc(m.title) + '</strong><span class="magv-sub">' + esc(String(m.date).replace('-', '.')) + ' · ' + m.pages + 'P</span></div>' +
         '<div class="magv-tools">' +
@@ -215,13 +236,15 @@
       el: el, m: m, mode: mode, pair: store.pair(), rot: rot,
       page: clamp(Math.round(startPage || 1), 1, m.pages),
       zoom: 1, x: 0, y: 0, cache: new Map(), bm: bm.slice(),
+      adj: { b: adj.b, c: adj.c, s: adj.s },
+      sharpCache: new Map(), refreshRaf: 0, dpw: 0, dph: 0,
       leaves: Array.prototype.slice.call(el.querySelectorAll('.magv-leaf')),
       stage: q('#magvStage'), spread: q('#magvSpread'), ind: q('#magvInd'),
       range: q('#magvRange'), jump: q('#magvJump'), zoomBtn: q('#magvZoom'),
       adjBtn: q('#magvAdjBtn'), rotBtn: q('#magvRot'), bgBtn: q('#magvBg'),
       fsBtn: q('#magvFull'), bmBtn: q('#magvBm'), mini: q('#magvMini'),
       miniCv: q('#magvMiniCv'), miniRect: q('#magvMiniRect'),
-      kernel: q('#magvKernel'), toast: q('#magvToast'), toastText: q('#magvToastText'),
+      toast: q('#magvToast'), toastText: q('#magvToastText'),
       toastAct: q('#magvToastAct'), toastX: q('#magvToastX'),
       adjPanel: q('#magvAdj'), thumbSheet: q('#magvThumbSheet'), tocSheet: q('#magvTocSheet'), bmSheet: q('#magvBmSheet'),
       progT: 0, two: false
@@ -284,6 +307,7 @@
     function layout() {
       var f = fitSize(), z = V.zoom, cols = f.cols, gap = cols > 1 ? Math.round(10 * z) : 0;
       var dpw = Math.round(f.pw * z * 100) / 100, dph = Math.round(f.ph * z * 100) / 100;
+      V.dpw = dpw; V.dph = dph;
       var pages = spreadPages(), totalW = cols * dpw + (cols > 1 ? gap * (cols - 1) : 0);
       V.spread.style.width = totalW + 'px'; V.spread.style.height = dph + 'px'; V.spread.style.gap = gap + 'px';
       V.leaves.forEach(function (leaf, i) {
@@ -295,18 +319,57 @@
       });
       clampPan(); apply(); updateMini();
     }
+    /* 원본 해상도에서 딱 한 번 언샤프한 캔버스를 돌려준다(페이지·강도별 캐시).
+       화면 크기로는 drawImage가 고품질 축소/확대를 맡는다. */
+    function sharpPage(page, img, s) {
+      if (!(sharpA(s) > 0) || !img || !img.naturalWidth) return null;
+      var w = img.naturalWidth, h = img.naturalHeight;
+      var hit = V.sharpCache.get(page);
+      if (hit && hit.s === s && hit.w === w && hit.h === h) return hit.cv;
+      var cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      var g = cv.getContext('2d', { willReadFrequently: true });
+      if (!g) return null;
+      g.drawImage(img, 0, 0, w, h);
+      try {
+        var id = g.getImageData(0, 0, w, h);
+        unsharp(id, s);
+        g.putImageData(id, 0, 0);
+      } catch (e) { return null; } /* 읽을 수 없는 캔버스(다른 출처)면 원본 그대로 */
+      V.sharpCache.set(page, { s: s, cv: cv, w: w, h: h });
+      if (V.sharpCache.size > 4) V.sharpCache.delete(V.sharpCache.keys().next().value);
+      return cv;
+    }
+    /* 보이는 쪽을 지금 크기 그대로 다시 그린다(보정 슬라이더·강도 변경용) */
+    function redrawPages() {
+      if (V.refreshRaf) return;
+      V.refreshRaf = requestAnimationFrame(function () {
+        V.refreshRaf = 0;
+        if (MAGV !== V || !(V.dpw > 0)) return;
+        V.leaves.forEach(function (leaf) {
+          var p = Number(leaf.dataset.page) || 0;
+          if (!p || leaf.style.display === 'none') return;
+          drawLeaf(leaf, p, V.dpw, V.dph);
+        });
+      });
+    }
     function drawLeaf(leaf, page, pw, ph) {
       var cv = leaf.querySelector('canvas'), loader = leaf.querySelector('.magv-load');
-      var dpr = Math.min(2.5, window.devicePixelRatio || 1);
-      var cw = Math.max(1, Math.min(V.m.width * 2, Math.round(pw * dpr)));
-      var ch = Math.max(1, Math.min(V.m.height * 2, Math.round(ph * dpr)));
+      var dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+      var mw = Math.max(1, V.m.width || 978), mh = Math.max(1, V.m.height || 1321);
+      /* v1.38b: 버퍼는 100% 보기에서도 max(pw*dpr, 원본 크기) 이상 — 폰 DPR에서 픽셀이 깎이지 않게.
+         상한은 원본의 2배(가로·세로 같은 배율로 줄여 비율 유지). */
+      var cw0 = Math.max(pw * dpr, mw), ch0 = Math.max(ph * dpr, mh);
+      var k = Math.min(1, (mw * 2) / cw0, (mh * 2) / ch0);
+      var cw = Math.max(1, Math.round(cw0 * k)), ch = Math.max(1, Math.round(ch0 * k));
       leaf.dataset.page = String(page);
       cv.style.width = pw + 'px'; cv.style.height = ph + 'px';
       if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
       var img = V.cache.get(page), g = cv.getContext('2d');
       if (img && img.complete && img.naturalWidth) {
         g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-        g.clearRect(0, 0, cw, ch); g.drawImage(img, 0, 0, cw, ch);
+        g.clearRect(0, 0, cw, ch);
+        g.drawImage(sharpPage(page, img, V.adj.s) || img, 0, 0, cw, ch);
         loader.hidden = true;
       } else {
         g.fillStyle = '#0e1214'; g.fillRect(0, 0, cw, ch); loader.hidden = false;
@@ -475,8 +538,9 @@
     function applyAdjust(b, c, s, save) {
       el.style.setProperty('--mag-b', (b / 100).toFixed(3));
       el.style.setProperty('--mag-c', (c / 100).toFixed(3));
-      el.classList.toggle('sharpening', s > 0);
-      V.kernel.setAttribute('kernelMatrix', sharpenKernel(s));
+      if (!V.adj) V.adj = { b: b, c: c, s: s };
+      V.adj.b = b; V.adj.c = c;
+      if (V.adj.s !== s) { V.adj.s = s; redrawPages(); } /* 선명도는 캔버스 픽셀에 직접 적용 */
       if (save) { lsJsonSet(LS.adj, { b: b, c: c, s: s }); lsSet(LS.sharp, s > 0 ? 'on' : 'off'); }
       V.adjBtn.classList.toggle('on', b !== 100 || c !== 100 || s !== 0);
     }
