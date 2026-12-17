@@ -13,6 +13,13 @@
        다시 래스터라이즈해 DPR 고해상도가 무력화되므로 SVG 필터를 완전히 걷어냈다.
        밝기·대비는 해상도에 영향이 없는 CSS brightness()/contrast()만 쓴다.
      - 캔버스 버퍼는 100% 보기에서도 max(pw*dpr, 원본 크기) 이상, 상한은 원본의 2배.
+   v1.38c: 뷰어를 닫아도 자료실 카드의 '이어보기·책갈피' 숫자가 새로고침·탭 이동 전까지
+     그대로이던 문제를 고쳤다.
+     - close()가 저장만 하고 카드를 다시 그리지 않아, 쪽을 넘긴 뒤 320ms 디바운스가 돌기
+       전에 닫으면 카드가 옛 숫자를 들고 있었다. 닫는 모든 경로(닫기 버튼·ESC·주소 변경)가
+       지나는 close()에서 대기 중인 진행 저장을 확정하고 paintCardsProgress()를 부른다.
+     - 책갈피는 담거나 지울 때 카드를 다시 그리지 않아 닫아도 개수가 그대로였다.
+       toggleBookmark()에서도 바로 반영한다.
    index.html의 openMagazine()이 이 모듈로 넘긴다. 이 파일과 pa-magv-v138.css를 지우면 v1.37 동작으로 돌아간다. */
 (function () {
   'use strict';
@@ -126,6 +133,8 @@
   function close() {
     if (!MAGV) return;
     var V = MAGV; MAGV = null; S = null;
+    /* v1.38c: 쪽을 넘긴 직후 닫아도 320ms 디바운스를 기다리지 않고 지금 쪽을 확정한다. */
+    clearTimeout(V.progT);
     try { V.flushProgress && V.flushProgress(); } catch (e) { }
     document.removeEventListener('keydown', V.onKey);
     window.removeEventListener('resize', V.onResize);
@@ -133,6 +142,8 @@
     document.removeEventListener('fullscreenchange', V.onFs);
     document.body.classList.remove('magv-open');
     V.el.remove();
+    /* v1.38c: 뷰어를 닫은 즉시 자료실 카드의 이어보기·책갈피 숫자를 다시 그린다. */
+    paintCardsProgress();
   }
 
   function open(id, startPage) {
@@ -591,6 +602,7 @@
       else { V.bm.push(V.page); V.bm.sort(function (a, b) { return a - b; }); toast(V.page + '쪽을 책갈피에 담았습니다', '목록', openBm); }
       var all = store.bookmarks(); all[V.m.id] = V.bm.slice(); setBookmarks(all);
       syncBookmark(); drawBmList();
+      paintCardsProgress(); /* v1.38c: 담거나 지운 개수를 자료실 카드에 바로 반영 */
     }
     function drawBmList() {
       var body = el.querySelector('#magvBmListBody'), note = el.querySelector('#magvBmNote');
@@ -752,7 +764,8 @@
         var p = Number(x.dataset.bmdel), i = V.bm.indexOf(p);
         if (i >= 0) V.bm.splice(i, 1);
         var all = store.bookmarks(); all[V.m.id] = V.bm.slice(); setBookmarks(all);
-        syncBookmark(); drawBmList(); return;
+        syncBookmark(); drawBmList(); paintCardsProgress(); /* v1.38c: 목록에서 지운 개수도 카드에 바로 반영 */
+        return;
       }
       var cell = e.target.closest('.magv-thumb');
       if (cell) { closeSheets(); goTo(cell.dataset.page); return; }
