@@ -38,7 +38,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '136b';
+  var VERSION = '137c';
   var SLICE = 4 * 1024 * 1024;        /* how much is read from disk at a time */
   var WRITE = 4 * 1024 * 1024;        /* how much is handed to the core FS at a time */
   var STAGE_MIN = 32 * 1024 * 1024;   /* picks this big are staged in OPFS first */
@@ -358,6 +358,37 @@
     var exts = ejs.extensions || [];
     function sup(e) { return exts.indexOf(e) >= 0; }
     var iso = null, supported = null, cue = null, sel = null;
+    /* v1.37c — DOSBox Pure is handed its own configuration, never the disc.
+       A DOS pack that carries a CD (DOSBOX.CONF + GAME.ISO / tracks .cue) has
+       `iso` among the core's extensions, so the old order below answered with
+       the .iso: dosbox_pure then booted the disc on its own and the game's
+       start-up file was never run (the red "press a key" screen or its own
+       Z:\\> shell). The launcher the archive ships is the only thing that knows
+       how to mount and start the pack, so with a DOS core it wins outright. */
+    var core = '';
+    try { core = String(ejs.getCore() || '').toLowerCase(); } catch (e) { core = ''; }
+    if (core.indexOf('dosbox') === 0) {
+      var conf = null, bat = null, confN = 0, batN = 0;
+      names.forEach(function (n) {
+        var p = String(n || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        var b = p.split('/').pop();
+        if (/^dosbox\.conf$/i.test(b)) { confN++; if (p.indexOf('/') < 0 && conf === null) conf = n; }
+        else if (/^dosbox\.bat$/i.test(b)) { batN++; if (p.indexOf('/') < 0 && bat === null) bat = n; }
+      });
+      /* root first; a pack with exactly one deeper launcher still gets it */
+      if (conf) return conf;
+      if (bat) return bat;
+      if (confN === 1) {
+        for (var ci = 0; ci < names.length; ci++) {
+          if (/^dosbox\.conf$/i.test(String(names[ci]).replace(/\\/g, '/').split('/').pop())) return names[ci];
+        }
+      }
+      if (batN === 1) {
+        for (var bi = 0; bi < names.length; bi++) {
+          if (/^dosbox\.bat$/i.test(String(names[bi]).replace(/\\/g, '/').split('/').pop())) return names[bi];
+        }
+      }
+    }
     names.forEach(function (n) {
       var e = ext(n);
       if (supported === null && sup(e)) supported = n;

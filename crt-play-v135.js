@@ -946,7 +946,7 @@
       '.ejs_menu_bar,.ejs_virtualGamepad_open,.ejs_virtualGamepad_parent,.ejs_menu_button{display:none!important}' +
       'body.pa9-adv .ejs_menu_bar{display:flex!important}' +
       '</style><script src="pa-fps-v125.js?v=125"><\/script>' +
-      '<script src="pa-stream-v135.js?v=136b"><\/script></head><body><div id="game"></div><script>(function(){' +
+      '<script src="pa-stream-v135.js?v=137c"><\/script></head><body><div id="game"></div><script>(function(){' +
       'var post=function(t,d){try{parent.postMessage({pa9:t,detail:d||""},"*")}catch(e){}};' +
       'var MAP={B:0,Y:1,SELECT:2,START:3,UP:4,DOWN:5,LEFT:6,RIGHT:7,A:8,X:9,L:10,R:11,L2:12,R2:13,L3:14,R3:15};' +
       'var put=function(b,d){var e=window.EJS_emulator;if(!e||!e.gameManager)return false;var i=MAP[b];' +

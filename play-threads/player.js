@@ -752,6 +752,98 @@
   }
   function asciiOnly(s) { return /^[\x20-\x7e]*$/.test(s); }
 
+  /* ---------- rewriting a Korean name inside a DOS text file ----------
+     v1.37c — a launcher is written in the DOS code page (cp949/euc-kr), not in
+     the encoding the zip gave its file names, so matching the character string
+     `게임.EXE` against the file never found it: the bytes were there, the
+     characters were mojibake, and DOS went on reading a name that no longer
+     existed (Bad command or file name → the core's own prompt).
+     So the name is turned into bytes in every code page a pack may use and the
+     look-up runs on the file's own bytes. TextEncoder only speaks UTF-8, so the
+     cp949 side is a table built once from TextDecoder's own mapping (WHATWG
+     'euc-kr' is the Unified Hangul Code, i.e. cp949). The alias it is replaced
+     with is plain ASCII, so the same bytes fit every code page. */
+  var EUC_MAP = null;
+  function eucMap() {
+    if (EUC_MAP) return EUC_MAP;
+    var m = Object.create(null), seq = [], i, lead, trail;
+    try {
+      for (lead = 0x81; lead <= 0xFE; lead++) {
+        for (i = 0; i < 3; i++) {
+          var lo = i === 0 ? 0x41 : (i === 1 ? 0x61 : 0x81);
+          var hi = i === 0 ? 0x5A : (i === 1 ? 0x7A : 0xFE);
+          for (trail = lo; trail <= hi; trail++) seq.push(lead, trail, 0);
+        }
+      }
+      var dec = new TextDecoder('euc-kr');
+      var chars = dec.decode(new Uint8Array(seq)).split('\u0000');
+      for (i = 0; i < chars.length; i++) {
+        var ch = chars[i];
+        if (!ch || ch === '\ufffd' || m[ch]) continue;
+        m[ch] = [seq[i * 3], seq[i * 3 + 1]];
+      }
+    } catch (e) {}
+    EUC_MAP = m;
+    return m;
+  }
+  function eucBytes(str) {
+    var m = eucMap(), out = [], i, c, code, b;
+    for (i = 0; i < str.length; i++) {
+      code = str.charCodeAt(i);
+      if (code < 0x80) { out.push(code); continue; }
+      b = m[str.charAt(i)];
+      if (!b) return null;
+      out.push(b[0], b[1]);
+    }
+    return out;
+  }
+  /* every way this name can be sitting in the file, as a latin1 string (one
+     character per byte, so a replacement never touches the rest of the bytes) */
+  function nameForms(name) {
+    var forms = [], seen = Object.create(null), i;
+    function add(bytes) {
+      if (!bytes) return;
+      var s = '';
+      for (var k = 0; k < bytes.length; k++) s += String.fromCharCode(bytes[k] & 255);
+      if (!s || seen[s]) return;
+      seen[s] = 1; forms.push(s);
+    }
+    try { add(Array.prototype.slice.call(new TextEncoder().encode(name))); } catch (e) {}
+    add(eucBytes(name));
+    if (/^[\x00-\xff]*$/.test(name)) add(name.split('').map(function (c) { return c.charCodeAt(0); }));
+    return forms;
+  }
+  function replaceAll(s, find, rep) {
+    if (!find || !s) return { s: s, n: 0 };
+    var n = 0;
+    if (asciiOnly(find)) {
+      var re = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      s = s.replace(re, function () { n++; return rep; });
+      return { s: s, n: n };
+    }
+    var out = '', idx = 0, k;
+    for (;;) {
+      k = s.indexOf(find, idx);
+      if (k < 0) { out += s.slice(idx); break; }
+      out += s.slice(idx, k) + rep;
+      idx = k + find.length;
+      n++;
+    }
+    return { s: out, n: n };
+  }
+  /* bytes of a DOS text file, with every aliased name written as its alias */
+  function rewriteAliases(bytes, pairs) {
+    if (!bytes || !pairs || !pairs.length) return null;
+    var s = latin1Str(bytes), hits = 0;
+    pairs.forEach(function (p) {
+      nameForms(p[0]).forEach(function (form) {
+        var r = replaceAll(s, form, p[1]);
+        if (r.n) { s = r.s; hits += r.n; }
+      });
+    });
+    return hits ? { data: latin1Bytes(s), hits: hits } : null;
+  }
+
   function decodeName(bytes, utf8Flag) {
     if (utf8Flag) {
       try { return new TextDecoder('utf-8').decode(bytes); } catch (e) {}
@@ -927,17 +1019,12 @@
     if (alias.length) notes.push('한글 파일명 ' + alias.length + '개 정리');
 
     if (alias.length) {
-      var asciiPairs = alias.filter(function (p) { return asciiOnly(p[0]); });
+      var asciiPairs = pathPairs(alias);
       if (asciiPairs.length) {
         list.forEach(function (f) {
           if (!/\.(bat|cmd|ini|conf)$/i.test(f.name)) return;
-          var s = latin1Str(f.data), did = false;
-          asciiPairs.forEach(function (p) {
-            var oldBase = p[0].split('/').pop(), newBase = p[1].split('/').pop();
-            var re = new RegExp(oldBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-            if (re.test(s)) { s = s.replace(re, newBase); did = true; }
-          });
-          if (did) f.data = latin1Bytes(s);
+          var r = rewriteAliases(f.data, asciiPairs);
+          if (r) f.data = r.data;
         });
       }
     }
@@ -1293,6 +1380,11 @@
       .filter(function (s) { return s && s.charAt(0) !== '@' && !/^rem\b/i.test(s); });
     lines.forEach(function (ln) {
       var m;
+      /* v1.37c — a bare drive switch (`C:`, `d:`) moves DOS to another drive; it
+         is not the command to run. It used to be taken as `want`, so the real
+         line after it (`cd GAME` / `GAME.EXE`) was dropped and the conf booted
+         into the launcher's own prompt instead of the game. */
+      if (/^[a-z]:[\\\/]?$/i.test(ln)) return;
       if ((m = /^cd\s+(.+)$/i.exec(ln))) { wantDir = m[1].replace(/^["']|["']$/g, '').trim(); return; }
       if (/^(imgmount|mount)\b/i.test(ln)) {
         if (!/(cdrom|\-t\s*iso)/i.test(ln)) return;
@@ -1689,6 +1781,65 @@
     return L.join('\r\n') + '\r\n';
   }
 
+  /* v1.37c — the light path renames Korean or over-long entries to DOS aliases
+     (게임.EXE → F01.EXE) exactly as normalizeDos does, but it used to copy every
+     entry back as its original compressed bytes. A launcher still said
+     `게임.EXE`, DOS answered "Bad command or file name" and the screen fell to
+     its own prompt. The small text files are now inflated, rewritten and stored
+     fresh; big binaries keep their raw slice so memory stays flat. */
+  var DOS_TEXT_MAX = 65536, DOS_TEXT_CAP = 24;
+  /* old name → alias, for every differing segment of a renamed path: the file's
+     own name and the folder it sits in (`cd \\게임` in a launcher has to become
+     `cd \\D01` as well, or the batch file starts in a folder that is not there).
+     Longer names first so a folder name never eats the start of a file name. */
+  function pathPairs(list) {
+    var out = [], seen = Object.create(null);
+    (list || []).forEach(function (p) {
+      var a = String(p[0] || '').split('/'), b = String(p[1] || '').split('/');
+      if (!a.length || a.length !== b.length) return;
+      for (var i = 0; i < a.length; i++) {
+        if (!a[i] || !b[i] || a[i] === b[i]) continue;
+        if (a[i].toLowerCase() === b[i].toLowerCase()) continue;
+        var k = a[i] + '\u0000' + b[i];
+        if (seen[k]) return;
+        seen[k] = 1;
+        out.push([a[i], b[i]]);
+      }
+    });
+    out.sort(function (x, y) { return y[0].length - x[0].length; });
+    return out;
+  }
+  function aliasPairsOf(plan) {
+    var list = [];
+    ((plan && plan.keep) || []).forEach(function (e) {
+      var a = String(e.short || ''), b = String(e.out || '');
+      if (a && b && a !== b) list.push([a, b]);
+    });
+    return pathPairs(list);
+  }
+  function patchDosText(blob, plan, pairs) {
+    var jobs = [];
+    ((plan && plan.keep) || []).forEach(function (e) {
+      if (jobs.length >= DOS_TEXT_CAP) return;
+      if (!/\.(bat|cmd|ini|conf)$/i.test(String(e.out || ''))) return;
+      if (e.dataOff == null) return;
+      if (!(e.usize > 0) || e.usize > DOS_TEXT_MAX) return;
+      if (plan.cd && e === plan.cd) return;   /* the cue has its own repair */
+      jobs.push(e);
+    });
+    if (!jobs.length) return Promise.resolve(null);
+    return Promise.all(jobs.map(function (e) {
+      return readEntryText(blob, e, DOS_TEXT_MAX).then(function (bytes) {
+        var r = rewriteAliases(bytes, pairs);
+        return r ? { name: e.out, data: r.data, hits: r.hits } : null;
+      }).catch(function () { return null; });
+    })).then(function (res) {
+      var map = Object.create(null), hits = 0, files = 0;
+      res.forEach(function (r) { if (!r) return; map[r.name] = r.data; hits += r.hits; files++; });
+      return hits ? { map: map, hits: hits, files: files } : null;
+    });
+  }
+
   function lightPatch(rom, mode) {
     var blob = rom.blob;
     bootStep('큰 도스 롬 살피는 중… (압축을 풀지 않고 목록만 읽습니다)');
@@ -1746,31 +1897,42 @@
             });
           });
         }).then(function (cueText) {
-          var conf = mode !== 'bat';
-          var text = dosConf(plan, mode);
-          var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
-          plan.keep.forEach(function (e) {
-            if (e.dataOff == null) return;   /* local header unreadable: leave it out */
-            if (cueText && e === plan.cd) {
-              items.push({ name: e.out, data: cueText });
-              return;
-            }
-            items.push({
-              name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
-              data: blob.slice(e.dataOff, e.dataOff + e.csize)
+          var pairs = aliasPairsOf(plan);
+          return (pairs.length
+            ? patchDosText(blob, plan, pairs).catch(function () { return null; })
+            : Promise.resolve(null)
+          ).then(function (patched) {
+            var conf = mode !== 'bat';
+            var text = dosConf(plan, mode);
+            var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
+            if (patched) plan.notes.push('런처 안 파일명 ' + patched.hits + '건 치환');
+            plan.keep.forEach(function (e) {
+              if (e.dataOff == null) return;   /* local header unreadable: leave it out */
+              if (cueText && e === plan.cd) {
+                items.push({ name: e.out, data: cueText });
+                return;
+              }
+              if (patched && patched.map[e.out]) {
+                items.push({ name: e.out, data: patched.map[e.out] });
+                return;
+              }
+              items.push({
+                name: e.out, method: e.method, crc: e.crc, csize: e.csize, usize: e.usize,
+                data: blob.slice(e.dataOff, e.dataOff + e.csize)
+              });
             });
+            var out = buildZipRaw(items);
+            var note = plan.notes.slice();
+            if (plan.start) note.push('시작 파일 ' + (plan.start.dir ? plan.start.dir + '/' : '') + plan.start.base);
+            if (plan.cd) note.push('CD 이미지 ' + ((plan.mount && plan.mount.path) || plan.cd.out) +
+                                   (plan.mount && plan.mount.kind === 'raw' ? ' (트랙 파일 직접)' : ''));
+            var bare = !plan.start && !plan.cd;
+            if (!plan.start) note.push(bare ? '시작 파일 없음 · dir만' : 'CD만 찾음 · d: 에서 dir');
+            /* the conf is short and is the only way to see what the core was told */
+            try { console.info('[PA] DOS plan', text.replace(/\r\n/g, ' | '), note.join(' · ')); } catch (e) {}
+            bootStep('큰 도스 롬 정리 · ' + note.join(' · '));
+            return { blob: out, note: note.join(' · '), bare: bare };
           });
-          var out = buildZipRaw(items);
-          var note = plan.notes.slice();
-          if (plan.start) note.push('시작 파일 ' + (plan.start.dir ? plan.start.dir + '/' : '') + plan.start.base);
-          if (plan.cd) note.push('CD 이미지 ' + ((plan.mount && plan.mount.path) || plan.cd.out) +
-                                 (plan.mount && plan.mount.kind === 'raw' ? ' (트랙 파일 직접)' : ''));
-          var bare = !plan.start && !plan.cd;
-          if (!plan.start) note.push(bare ? '시작 파일 없음 · dir만' : 'CD만 찾음 · d: 에서 dir');
-          /* the conf is short and is the only way to see what the core was told */
-          try { console.info('[PA] DOS plan', text.replace(/\r\n/g, ' | '), note.join(' · ')); } catch (e) {}
-          bootStep('큰 도스 롬 정리 · ' + note.join(' · '));
-          return { blob: out, note: note.join(' · '), bare: bare };
         });
       });
     }).then(function (res) {
