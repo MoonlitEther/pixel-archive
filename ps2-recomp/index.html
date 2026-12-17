@@ -1,1 +1,65 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PIXEL ARCHIVE · PS2 Recomp Lab</title><link rel="stylesheet" href="../ps2/app.css"><script>window.coi={quiet:true}</script><script src="./coi-serviceworker.js"></script><main class="wrap"><a href="../ps2/">← PS2 PLAYER</a><h1>PS2 WEB RECOMP · LAB</h1><p>실험용 호환성 검사 및 로컬 ISO 부분 읽기. 개인 PC에서 만든 Web Recomp 빌드를 로컬 파일로 연결하는 실험입니다.</p><section class="panel"><h2>브라우저 검사</h2><button id="check" class="btn">다시 검사</button><pre id="checks" aria-live="polite"></pre></section><section class="panel"><h2>로컬 디스크 검사</h2><input type="file" id="disc" accept=".iso"><pre id="result" aria-live="polite">ISO 파일 선택</pre></section><section class="panel"><h2>개인 재컴파일 빌드 실행 (실험)</h2><p>공식 port.sh로 직접 생성한 신뢰할 수 있는 빌드만 선택하세요. 같은 홈페이지 출처에서 코드가 실행됩니다. 제3자 빌드는 선택하지 마세요.</p><label>빌드 파일 (HTML, JS, WASM, DATA 및 기타 생성 파일)<input id="build" type="file" multiple></label><p>위 ISO와 동일한 게임 버전의 빌드를 선택해야 합니다. 이 탭을 계속 열어 두세요.</p><button id="prepare" class="btn">로컬 연결 및 읽기 검증</button> <a id="run" class="btn" target="_blank" rel="noopener" hidden>게임 실행 페이지 열기</a><pre id="linkstatus" aria-live="polite"></pre></section><p>파일은 네트워크에 업로드하지 않습니다. CHD는 이 검사에서 지원하지 않습니다.</p></main><script type="module" src="./lab.js"></script></html>
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0e1116">
+  <title>갓 오브 워 2 · PS2 Web Recomp | PIXEL ARCHIVE</title>
+  <link rel="stylesheet" href="../ps2/app.css">
+  <script>window.coi={quiet:true,coepCredentialless:()=>false}</script>
+  <script src="./coi-serviceworker.js"></script>
+  <style>
+    [hidden]{display:none!important} a{color:var(--teal)} h1,h2,p{word-break:keep-all;overflow-wrap:anywhere}
+    h1{margin:10px 0} h2{font-size:1.08rem;margin:0 0 12px} p,li{line-height:1.55;color:var(--muted)}
+    summary{cursor:pointer} .wrap{max-width:800px} .tag{color:var(--amber);font-size:.83rem;letter-spacing:.09em;margin:24px 0 0;font-weight:700}
+    input{display:block;max-width:100%;font-size:.9rem} input::file-selector-button{color:var(--ink);background:#273044;border:1px solid var(--line);border-radius:9px;padding:11px 14px;margin-right:10px;cursor:pointer}
+    pre:not(:empty){margin-top:12px;font-size:.86rem} .warn{color:var(--danger)} .ok{color:var(--teal)}
+    .num{color:var(--amber);margin-right:8px} .actions{margin-top:18px} code{overflow-wrap:anywhere}
+    .playing{overflow:hidden} #player{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;z-index:5}
+    #toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:env(safe-area-inset-top) 12px 0;background:#151c27;font-size:13px}
+    #live{min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+    #stop{color:var(--amber);background:none;border:0;min-height:40px;flex:none;cursor:pointer}
+    iframe{flex:1;width:100%;min-height:0;border:none} .btn:disabled{opacity:.65} details p:last-child{margin-bottom:0}
+  </style>
+</head>
+<body>
+<main class="wrap" id="launcher">
+  <a href="../ps2/">← PS2 플레이어</a>
+  <p class="tag">PLAY / PS2 WEB RECOMP · 실험판</p>
+  <h1>갓 오브 워 2</h1>
+  <p>원본 ISO와 그 ISO로 만든 개인 빌드를 선택하세요. 기기에서 직접 읽고 기본 해상도 1배로 시작합니다. ZIP과 CHD는 지원하지 않습니다.</p>
+  <details class="panel">
+    <summary>처음이라면 · Windows에서 개인 빌드 만들기</summary>
+    <p>PC에 WSL 2와 Ubuntu가 필요합니다. <a href="./ps2-recomp-build-v0.4.sh" download>빌드 스크립트 받기</a> 후 파일이 있는 폴더에서 Ubuntu 터미널을 열고 아래 명령을 실행하세요. 따옴표 안은 실제 ISO 경로로 바꿔 주세요.</p>
+    <pre>bash ps2-recomp-build-v0.4.sh "/mnt/d/PS2/Game.iso"</pre>
+    <p>처음에는 <a href="https://github.com/snuri00/ps2-web-recomp" target="_blank" rel="noopener noreferrer">PS2 Web Recomp</a> 소스와 도구를 내려받고 Ubuntu 패키지 설치에 관리자 암호를 요청할 수 있습니다. 완료되면 표시되는 private-web 폴더의 파일을 모두 선택하세요. 빌드와 ISO는 공개하거나 업로드하지 마세요.</p>
+  </details>
+  <details class="panel" id="capabilities">
+    <summary id="summary">브라우저 확인 중…</summary>
+    <pre id="checks" aria-live="polite"></pre>
+    <button id="check" class="btn">다시 검사</button>
+  </details>
+  <section class="panel">
+    <h2><label for="disc"><span class="num">01</span>원본 디스크</label></h2>
+    <input type="file" id="disc" accept=".iso">
+    <pre id="result" aria-live="polite"></pre>
+  </section>
+  <section class="panel">
+    <h2><label for="build"><span class="num">02</span>개인 빌드 파일</label></h2>
+    <p>ps2web.html, .js, .wasm, .data와 manifest.json을 함께 선택하세요. 같은 사이트 권한으로 코드가 실행되므로 직접 만든 빌드만 사용하세요.</p>
+    <input id="build" type="file" multiple>
+    <div class="actions">
+      <button id="prepare" class="btn primary">파일 검증</button>
+      <button id="run" class="btn primary" hidden>플레이어 열기</button>
+    </div>
+    <pre id="linkstatus" aria-live="polite"></pre>
+  </section>
+  <p>플레이어가 열리면 Start를 누르세요. 종료 전에 게임 내 메모리 카드에 저장하세요. 빠른 저장을 다음에 사용하려면 메뉴에서 Export state로 내보내세요.</p>
+  <pre id="report"></pre>
+</main>
+<section id="player" hidden>
+  <div id="toolbar"><span id="live"></span><button id="stop">플레이어 닫기 ×</button></div>
+</section>
+<script type="module" src="./lab.js?v=4"></script>
+</body>
+</html>

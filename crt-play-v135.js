@@ -298,10 +298,10 @@
                 '<span class="pa9-drop-t">여기로 끌어다 놓기</span>' +
               '</div>' +
               '<div class="pa9-row">' +
+                '<a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · Play!</a><a class="pa9-btn ps2" href="./ps2-recomp/" target="_blank" rel="noopener" title="원본 ISO와 개인 빌드 필요">갓 오브 워 2 · 웹 실행</a>' +
                 '<button type="button" class="pa9-btn lib" id="pa9-lib-toggle">💾 내 보관함 (<b id="pa9-lib-n">0</b>)</button>' +
                 '<label class="pa9-syswrap">기종 <select class="pa9-sel" id="pa9-sys">' + sysOptions() + '</select></label>' +
                 '<button type="button" class="pa9-btn" id="pa9-runner">PIXEL RUNNER</button>' +
-                '<a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · 전용 실행</a>' +
                 '<a class="pa9-btn ps2" id="pa9-thread-link" href="./play-threads/">도스·PSP 전용</a>' +
               '</div>' +
               '<div class="pa9-ilist" id="pa9-ilist" hidden></div>' +
@@ -378,7 +378,7 @@
     '<div class="pa9-tools" id="pa9-tools">' +
       '<div class="pa9-t-head"><b>기종 · 고급</b><span class="pa9-note" id="pa9-t-sys">기종을 고르세요</span></div>' +
       '<div class="pa9-grid" id="pa9-grid"></div>' +
-      '<div class="pa9-row2"><a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · 전용 실행 (Play!)</a><span class="pa9-note">PS2는 별도 페이지에서 실행됩니다</span></div>' +
+      '<div class="pa9-row2"><a class="pa9-btn ps2" href="./ps2/" target="_blank" rel="noopener">PS2 · 전용 실행 (Play!)</a><a class="pa9-btn ps2" href="./ps2-recomp/" target="_blank" rel="noopener" title="원본 ISO와 개인 빌드 필요">갓 오브 워 2 · 웹 실행</a></div>' +
       '<div class="pa9-row2"><span class="pa9-note">롬 URL</span></div>' +
       '<div class="pa9-url-row"><input type="url" id="pa9-url" placeholder="https://…/game.nes" spellcheck="false" inputmode="url"><button type="button" class="pa9-btn" id="pa9-url-go">실행</button></div>' +
       '<div class="pa9-note" id="pa9-t-samples">무료 테스트 롬</div>' +

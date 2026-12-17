@@ -13,7 +13,7 @@ async function localFile(request,session,name){
  const owners=clients.filter(c=>{const u=new URL(c.url);return u.origin===base.origin&&(u.pathname===base.pathname||u.pathname===base.pathname+"index.html")});
  const candidates=await Promise.all(owners.map(c=>askFile(c,session,name)));const file=candidates.find(Boolean);
  if(!file)return error(404,null);
- const types={html:"text/html; charset=utf-8",js:"text/javascript",wasm:"application/wasm",data:"application/octet-stream",iso:"application/octet-stream",css:"text/css",txt:"text/plain"};
+ const types={html:"text/html; charset=utf-8",js:"text/javascript",mjs:"text/javascript",wasm:"application/wasm",data:"application/octet-stream",iso:"application/octet-stream",css:"text/css",txt:"text/plain"};
  headers.set("Content-Type",types[name.split(".").pop()]||"application/octet-stream");
  if(name.endsWith(".html"))headers.set("Content-Security-Policy","default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");
  const size=file.size;
@@ -25,6 +25,7 @@ async function localFile(request,session,name){
  if(!m||(!m[1]&&!m[2])||!size)return bad();
  const start=m[1]?Number(m[1]):Math.max(0,size-Number(m[2]));const end=m[1]&&m[2]?Math.min(size-1,Number(m[2])):size-1;
  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start)return bad();
+ if(name==="disc.iso" && end-start+1>8*1024*1024)return bad();
  headers.set("Content-Range","bytes "+start+"-"+end+"/"+size);headers.set("Content-Length",String(end-start+1));return new Response(file.slice(start,end+1),{status:206,headers});
 }
 
