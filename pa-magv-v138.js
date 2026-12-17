@@ -1,0 +1,927 @@
+/* PIXEL ARCHIVE — 자료실 잡지 뷰어 v1.38 (pa-magv-v138.js)
+   v1.37의 index.html 인라인 뷰어를 이 모듈로 옮기고, 아래 6종 기능을 더했다.
+     1) 보기 모드: 단면 / 양면 / 자동 + 두 쪽 기준(표지 단독 ⇄ 1-2 펼침)
+     2) 화면 보정: 밝기·대비·선명도 슬라이더 + 초기화, 90도 회전, 전체 화면, 배경 밝게/어둡게
+     3) 쪽 목록 썸네일 그리드(지연 로딩) + 확대 위치 미니맵
+     4) 책갈피 / 이어보기 / 현재 쪽 링크 복사(URL 직접 진입)
+     5) 잡지 목차 드로어(실제 지면을 확인해 만든 섹션 목록)
+     6) 우클릭·드래그·인쇄 방지 등 기존 열람 정책 유지
+   index.html의 openMagazine()이 이 모듈로 넘긴다. 이 파일과 pa-magv-v138.css를 지우면 v1.37 동작으로 돌아간다. */
+(function () {
+  'use strict';
+  var LS = {
+    mode: 'pa-mag-mode', pair: 'pa-mag-pair', adj: 'pa-mag-adj', bg: 'pa-mag-bg',
+    rot: 'pa-mag-rot', bm: 'pa-mag-bookmarks', prog: 'pa-mag-progress', sharp: 'pa-mag-sharp'
+  };
+  function lsGet(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function lsJson(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } }
+  function lsJsonSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  /* ── 목차: 각 섹션의 실제 지면(표지 목차 + 그 페이지)을 직접 열어 확인한 목록 ── */
+  var TOC = {
+    'netpower-1999-10': [
+      { p: 42, k: '부록 CD', t: 'Net CD — 이달의 CD 안내' },
+      { p: 47, k: '칼럼', t: '타이베리안 선이 더욱 변하기를 나는 기대한다 (블루문)' },
+      { p: 49, k: 'NEWS', t: '게임 업계 소식' },
+      { p: 63, k: '온라인 게임 전', t: '아크메이지' },
+      { p: 67, k: '특집', t: '초고속 통신망 — 두루넷 ISDN, 이게 다 뭐야' },
+      { p: 71, k: '온라인 게임 전', t: '조선협객전 朝鮮俠客傳' },
+      { p: 75, k: '온라인 게임 전', t: '울티마 온라인: 세컨드 에이지' },
+      { p: 81, k: '온라인 게임 전', t: '리니지' },
+      { p: 88, k: '온라인 게임 전', t: '다크 세이버' },
+      { p: 93, k: '온라인 게임 전', t: '어둠의 전설' },
+      { p: 98, k: '온라인 게임 전', t: '미르의 전설' },
+      { p: 143, k: '넷플 공략', t: '툼 레이더 3' },
+      { p: 153, k: '창간 특집공략', t: '커맨드 앤 컨커: 타이베리안 선 (56쪽 완벽공략)' }
+    ],
+    'netpower-1999-11': [
+      { p: 35, k: '특집공략', t: '건담 크래프트 — 통신기를 튜닝해서 만든 최초의 화제' },
+      { p: 41, k: 'NEWS', t: '게임 업계 소식' },
+      { p: 49, k: '커버스토리', t: '디아블로 2 — 올 겨울 흥행 보증수표' },
+      { p: 55, k: '신작 리뷰', t: '하레틱 2 (Heretic II)' },
+      { p: 59, k: '신작 리뷰', t: '스페셜 오퍼스 2: 그린 베레 (Spec Ops 2)' },
+      { p: 125, k: '솔루션 섹션', t: '레인보우 식스: 로그 스피어 공략' },
+      { p: 141, k: '공략', t: '에이지 오브 엠파이어 2: 에이지 오브 킹스' },
+      { p: 187, k: '공략', t: 'NBA 라이브 2000' }
+    ]
+  };
+
+  /* ── 저장값 ── */
+  var store = {
+    mode: function () { var v = lsGet(LS.mode, 'auto'); return (v === 'one' || v === 'two') ? v : 'auto'; },
+    pair: function () { return lsGet(LS.pair, 'cover') === 'pair'; },
+    bg: function () { return lsGet(LS.bg, 'dark') === 'light' ? 'light' : 'dark'; },
+    rot: function () { var v = Number(lsGet(LS.rot, '0')) || 0; return ((v % 360) + 360) % 360; },
+    adj: function () {
+      var d = { b: 100, c: 100, s: lsGet(LS.sharp, 'off') === 'on' ? 35 : 0 };
+      var v = lsJson(LS.adj, null);
+      if (v) {
+        if (typeof v.b === 'number') d.b = clamp(v.b, 50, 160);
+        if (typeof v.c === 'number') d.c = clamp(v.c, 50, 160);
+        if (typeof v.s === 'number') d.s = clamp(v.s, 0, 100);
+      } else if (lsGet(LS.sharp, '') === '') { d.s = 35; }
+      return d;
+    },
+    bookmarks: function () { return lsJson(LS.bm, {}); },
+    progress: function () { return lsJson(LS.prog, {}); }
+  };
+  function setBookmarks(o) { lsJsonSet(LS.bm, o); }
+  function setProgress(id, page) {
+    var o = store.progress();
+    if (page > 1) o[id] = page; else delete o[id];
+    if (o[id]) o[id + '__ts'] = Date.now();
+    lsJsonSet(LS.prog, o);
+  }
+
+  var MAGV = null;
+  var S = null; /* 현재 뷰어 상태 */
+
+  function magazineList() {
+    var M = window.PA_MAG && window.PA_MAG.list;
+    return Array.isArray(M) ? M : [];
+  }
+  function magSrc(m, n) {
+    if (window.PA_MAG && typeof window.PA_MAG.src === 'function') return window.PA_MAG.src(m, n);
+    return m.dir + String(n).padStart(m.pad || 3, '0') + '.jpg';
+  }
+
+  /* ── 선명도 커널: 강도에 따라 feConvolveMatrix 값을 다시 쓴다 ── */
+  function sharpenKernel(s) {
+    var a = (s / 100) * 1.2; /* 0 = 원본, 100 = 강한 언샤프 */
+    var c = 1 + 4 * a;
+    var n = (-a).toFixed(3);
+    return [n, n, n, n, c.toFixed(3), n, n, n, n].join(' ');
+  }
+
+  function close() {
+    if (!MAGV) return;
+    var V = MAGV; MAGV = null; S = null;
+    try { V.flushProgress && V.flushProgress(); } catch (e) { }
+    document.removeEventListener('keydown', V.onKey);
+    window.removeEventListener('resize', V.onResize);
+    window.removeEventListener('hashchange', V.onHash);
+    document.removeEventListener('fullscreenchange', V.onFs);
+    document.body.classList.remove('magv-open');
+    V.el.remove();
+  }
+
+  function open(id, startPage) {
+    var m = magazineList().filter(function (x) { return x.id === id; })[0];
+    if (!m) return false;
+    close();
+
+    var adj = store.adj();
+    var mode = store.mode();
+    var rot = store.rot();
+    var bm = store.bookmarks()[m.id] || [];
+    var prog = Number(store.progress()[m.id]) || 0;
+
+    var el = document.createElement('div');
+    el.className = 'magv' + (store.bg() === 'light' ? ' magv-light' : '');
+    el.id = 'magv';
+    el.style.setProperty('--mag-b', (adj.b / 100).toFixed(3));
+    el.style.setProperty('--mag-c', (adj.c / 100).toFixed(3));
+    el.classList.toggle('sharpening', adj.s > 0);
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', m.title + ' 뷰어');
+
+    el.innerHTML =
+      '<svg class="magv-defs" aria-hidden="true" focusable="false"><filter id="magvSharpen" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB"><feConvolveMatrix id="magvKernel" order="3" preserveAlpha="true" edgeMode="duplicate" kernelMatrix="' + sharpenKernel(adj.s) + '"/></filter></svg>' +
+      '<div class="magv-top">' +
+        '<div class="magv-head"><span class="kicker">MAGAZINE READER</span><strong>' + esc(m.title) + '</strong><span class="magv-sub">' + esc(String(m.date).replace('-', '.')) + ' · ' + m.pages + 'P</span></div>' +
+        '<div class="magv-tools">' +
+          '<div class="magv-group">' +
+            '<button type="button" class="magv-btn" data-v="prev" title="이전 페이지 (←)" aria-label="이전 페이지">◀</button>' +
+            '<span class="magv-ind" id="magvInd">1 / ' + m.pages + '</span>' +
+            '<button type="button" class="magv-btn" data-v="next" title="다음 페이지 (→)" aria-label="다음 페이지">▶</button>' +
+          '</div>' +
+          '<div class="magv-group magv-modes">' +
+            '<button type="button" class="magv-btn" data-v="mode-one" id="magvModeOne" title="단면 보기">단면</button>' +
+            '<button type="button" class="magv-btn" data-v="mode-two" id="magvModeTwo" title="양면 보기">양면</button>' +
+            '<button type="button" class="magv-btn" data-v="mode-auto" id="magvModeAuto" title="화면에 맞춰 자동 (넓은 화면은 양면)">자동</button>' +
+            '<button type="button" class="magv-btn" data-v="pair" id="magvPair" title="두 쪽 기준: 표지 단독(1 / 2-3) 과 1-2 펼침 전환">표지 단독</button>' +
+          '</div>' +
+          '<div class="magv-group">' +
+            '<button type="button" class="magv-btn" data-v="zoomout" title="축소 (-)" aria-label="축소">−</button>' +
+            '<button type="button" class="magv-btn" data-v="zoomreset" id="magvZoom" title="원래대로 (0)">100%</button>' +
+            '<button type="button" class="magv-btn" data-v="zoomin" title="확대 (+)" aria-label="확대">＋</button>' +
+          '</div>' +
+          '<div class="magv-group">' +
+            '<button type="button" class="magv-btn" data-v="adjust" id="magvAdjBtn" title="밝기·대비·선명도 (C)">보정</button>' +
+            '<button type="button" class="magv-btn" data-v="rotate" id="magvRot" title="90도 회전 (R)">0°</button>' +
+            '<button type="button" class="magv-btn" data-v="bg" id="magvBg" title="배경 밝게 / 어둡게">배경</button>' +
+          '</div>' +
+          '<div class="magv-group">' +
+            '<button type="button" class="magv-btn" data-v="toc" id="magvToc" title="잡지 목차 (T)">목차</button>' +
+            '<button type="button" class="magv-btn" data-v="thumbs" id="magvThumbs" title="쪽 목록 (G)">쪽 목록</button>' +
+            '<button type="button" class="magv-btn" data-v="bookmark" id="magvBm" title="이 쪽 책갈피 (B)">☆</button>' +
+            '<button type="button" class="magv-btn" data-v="bmlist" id="magvBmList" title="책갈피 목록">책갈피</button>' +
+            '<button type="button" class="magv-btn" data-v="share" id="magvShare" title="현재 쪽 링크 복사">링크</button>' +
+            '<button type="button" class="magv-btn" data-v="full" id="magvFull" title="전체화면 (F)">전체화면</button>' +
+            '<button type="button" class="magv-btn magv-close" data-v="close" title="닫기 (Esc)">닫기 ✕</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="magv-stage" id="magvStage">' +
+        '<div class="magv-spread" id="magvSpread">' +
+          '<div class="magv-leaf"><canvas draggable="false"></canvas><div class="magv-load">불러오는 중…</div></div>' +
+          '<div class="magv-leaf"><canvas draggable="false"></canvas><div class="magv-load">불러오는 중…</div></div>' +
+        '</div>' +
+        '<div class="magv-mini" id="magvMini" hidden aria-hidden="true"><canvas id="magvMiniCv"></canvas><i class="magv-mini-rect" id="magvMiniRect"></i></div>' +
+        '<div class="magv-toast" id="magvToast" hidden><span id="magvToastText"></span><button type="button" class="magv-btn" id="magvToastAct" hidden></button><button type="button" class="magv-btn magv-toast-x" id="magvToastX" aria-label="알림 닫기">✕</button></div>' +
+      '</div>' +
+      '<div class="magv-foot">' +
+        '<input type="range" id="magvRange" min="1" max="' + m.pages + '" value="1" step="1" aria-label="페이지 슬라이더">' +
+        '<div class="magv-jump"><input type="number" id="magvJump" min="1" max="' + m.pages + '" value="1" inputmode="numeric" aria-label="페이지 번호"><span>/ ' + m.pages + '쪽</span><button type="button" class="magv-btn" data-v="jump">이동</button></div>' +
+      '</div>' +
+      '<div class="magv-hint"><span class="magv-hint-d">휠 또는 더블클릭으로 확대 · 확대 상태에서 드래그로 이동 · ←/→ 페이지 넘김 · C 보정 · T 목차 · G 쪽 목록</span><span class="magv-hint-t">좌우로 쓸어 넘겨 페이지 이동 · 확대하면 한 손가락으로 이동 · 두 번 탭 확대</span></div>' +
+      /* 화면 보정 패널 */
+      '<div class="magv-panel" id="magvAdj" hidden role="group" aria-label="화면 보정">' +
+        '<div class="magv-panel-head"><strong>화면 보정</strong><button type="button" class="magv-btn" data-v="adjclose" aria-label="닫기">✕</button></div>' +
+        '<label class="magv-slider"><span>밝기</span><input type="range" id="magvB" min="50" max="160" step="1" value="' + adj.b + '"><b id="magvBv">' + adj.b + '%</b></label>' +
+        '<label class="magv-slider"><span>대비</span><input type="range" id="magvC" min="50" max="160" step="1" value="' + adj.c + '"><b id="magvCv">' + adj.c + '%</b></label>' +
+        '<label class="magv-slider"><span>선명도</span><input type="range" id="magvS" min="0" max="100" step="1" value="' + adj.s + '"><b id="magvSv">' + adj.s + '</b></label>' +
+        '<div class="magv-panel-foot"><button type="button" class="magv-btn" data-v="adjreset">초기화</button><span class="magv-note">원본 스캔에 가깝게 = 밝기 100 · 대비 100 · 선명도 0</span></div>' +
+      '</div>' +
+      /* 쪽 목록 */
+      '<div class="magv-sheet" id="magvThumbSheet" hidden aria-label="쪽 목록">' +
+        '<div class="magv-sheet-bar"><strong>쪽 목록</strong><span id="magvThumbNote">' + m.pages + '쪽</span><button type="button" class="magv-btn" data-v="sheetclose">닫기 ✕</button></div>' +
+        '<div class="magv-thumb-scroll" id="magvThumbScroll"><div class="magv-thumb-grid" id="magvThumbGrid"></div></div>' +
+      '</div>' +
+      /* 목차 */
+      '<div class="magv-sheet" id="magvTocSheet" hidden aria-label="잡지 목차">' +
+        '<div class="magv-sheet-bar"><strong>목차</strong><span>' + esc(m.title) + '</span><button type="button" class="magv-btn" data-v="sheetclose">닫기 ✕</button></div>' +
+        '<div class="magv-toc-scroll" id="magvTocList"></div>' +
+      '</div>' +
+      /* 책갈피 */
+      '<div class="magv-sheet" id="magvBmSheet" hidden aria-label="책갈피">' +
+        '<div class="magv-sheet-bar"><strong>책갈피</strong><span id="magvBmNote"></span><button type="button" class="magv-btn" data-v="sheetclose">닫기 ✕</button></div>' +
+        '<div class="magv-toc-scroll" id="magvBmListBody"></div>' +
+      '</div>';
+
+    document.body.appendChild(el);
+    document.body.classList.add('magv-open');
+
+    var q = function (s) { return el.querySelector(s); };
+    var V = {
+      el: el, m: m, mode: mode, pair: store.pair(), rot: rot,
+      page: clamp(Math.round(startPage || 1), 1, m.pages),
+      zoom: 1, x: 0, y: 0, cache: new Map(), bm: bm.slice(),
+      leaves: Array.prototype.slice.call(el.querySelectorAll('.magv-leaf')),
+      stage: q('#magvStage'), spread: q('#magvSpread'), ind: q('#magvInd'),
+      range: q('#magvRange'), jump: q('#magvJump'), zoomBtn: q('#magvZoom'),
+      adjBtn: q('#magvAdjBtn'), rotBtn: q('#magvRot'), bgBtn: q('#magvBg'),
+      fsBtn: q('#magvFull'), bmBtn: q('#magvBm'), mini: q('#magvMini'),
+      miniCv: q('#magvMiniCv'), miniRect: q('#magvMiniRect'),
+      kernel: q('#magvKernel'), toast: q('#magvToast'), toastText: q('#magvToastText'),
+      toastAct: q('#magvToastAct'), toastX: q('#magvToastX'),
+      adjPanel: q('#magvAdj'), thumbSheet: q('#magvThumbSheet'), tocSheet: q('#magvTocSheet'), bmSheet: q('#magvBmSheet'),
+      progT: 0, two: false
+    };
+    MAGV = V; S = V;
+
+    V.flushProgress = function () { setProgress(m.id, V.page); };
+
+    /* ── 보기 모드 ── */
+    function autoTwo() {
+      var w = V.stage.clientWidth, h = V.stage.clientHeight;
+      return w >= 760 && w / Math.max(1, h) >= 1.05;
+    }
+    function resolveTwo() {
+      if (V.mode === 'one') return false;
+      if (V.mode === 'two') return true;
+      return autoTwo();
+    }
+    function spreadPages() {
+      if (!V.two) return [V.page];
+      if (V.pair) { /* 1-2 / 3-4 … 표지부터 두 쪽씩 */
+        var s0 = V.page - ((V.page - 1) % 2);
+        var a0 = [s0];
+        if (s0 + 1 <= V.m.pages) a0.push(s0 + 1);
+        return a0;
+      }
+      if (V.page <= 1) return [1]; /* 표지 단독, 그 뒤 2-3 / 4-5 … */
+      var s = 2 + Math.floor((V.page - 2) / 2) * 2;
+      var a = [s];
+      if (s + 1 <= V.m.pages) a.push(s + 1);
+      return a;
+    }
+
+    /* ── 이미지 ── */
+    function loadPage(n) {
+      if (n < 1 || n > V.m.pages) return Promise.resolve(null);
+      if (V.cache.has(n)) {
+        var c = V.cache.get(n);
+        if (c.complete && c.naturalWidth) return Promise.resolve(c);
+        return new Promise(function (r) { c.onload = function () { r(c); }; c.onerror = function () { r(null); }; });
+      }
+      var im = new Image();
+      im.decoding = 'async';
+      V.cache.set(n, im);
+      var p = new Promise(function (r) { im.onload = function () { r(im); }; im.onerror = function () { V.cache.delete(n); r(null); }; });
+      im.src = magSrc(V.m, n);
+      return p;
+    }
+
+    /* ── 크기·배치 ── */
+    function fitSize() {
+      var aw = Math.max(120, V.stage.clientWidth - 16), ah = Math.max(120, V.stage.clientHeight - 16);
+      var odd = (V.rot % 180) !== 0;
+      var bw = odd ? ah : aw, bh = odd ? aw : ah; /* 회전하면 가로·세로가 바뀐다 */
+      var cols = spreadPages().length, aspect = V.m.width / V.m.height;
+      var ph = bh, pw = ph * aspect;
+      if (cols * pw > bw) { pw = bw / cols; ph = pw / aspect; }
+      return { pw: pw, ph: ph, cols: cols };
+    }
+    function layout() {
+      var f = fitSize(), z = V.zoom, cols = f.cols, gap = cols > 1 ? Math.round(10 * z) : 0;
+      var dpw = Math.round(f.pw * z * 100) / 100, dph = Math.round(f.ph * z * 100) / 100;
+      var pages = spreadPages(), totalW = cols * dpw + (cols > 1 ? gap * (cols - 1) : 0);
+      V.spread.style.width = totalW + 'px'; V.spread.style.height = dph + 'px'; V.spread.style.gap = gap + 'px';
+      V.leaves.forEach(function (leaf, i) {
+        var page = pages[i] || 0, on = !!page;
+        leaf.style.display = on ? 'block' : 'none';
+        if (!on) return;
+        leaf.style.width = dpw + 'px'; leaf.style.height = dph + 'px';
+        drawLeaf(leaf, page, dpw, dph);
+      });
+      clampPan(); apply(); updateMini();
+    }
+    function drawLeaf(leaf, page, pw, ph) {
+      var cv = leaf.querySelector('canvas'), loader = leaf.querySelector('.magv-load');
+      var dpr = Math.min(2.5, window.devicePixelRatio || 1);
+      var cw = Math.max(1, Math.min(V.m.width * 2, Math.round(pw * dpr)));
+      var ch = Math.max(1, Math.min(V.m.height * 2, Math.round(ph * dpr)));
+      leaf.dataset.page = String(page);
+      cv.style.width = pw + 'px'; cv.style.height = ph + 'px';
+      if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+      var img = V.cache.get(page), g = cv.getContext('2d');
+      if (img && img.complete && img.naturalWidth) {
+        g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+        g.clearRect(0, 0, cw, ch); g.drawImage(img, 0, 0, cw, ch);
+        loader.hidden = true;
+      } else {
+        g.fillStyle = '#0e1214'; g.fillRect(0, 0, cw, ch); loader.hidden = false;
+        loadPage(page).then(function (im2) {
+          if (im2 && leaf.dataset.page === String(page) && MAGV === V) drawLeaf(leaf, page, pw, ph);
+        });
+      }
+    }
+    function preload() {
+      var pages = spreadPages(), first = pages[0], last = pages[pages.length - 1];
+      for (var n = last + 1; n <= Math.min(V.m.pages, last + 4); n++) loadPage(n);
+      for (var k = first - 1; k >= Math.max(1, first - 2); k--) loadPage(k);
+      var keep = new Set();
+      for (var j = Math.max(1, first - 4); j <= Math.min(V.m.pages, last + 8); j++) keep.add(j);
+      V.cache.forEach(function (v, key) { if (!keep.has(key)) V.cache.delete(key); });
+    }
+    function apply() {
+      V.spread.style.transform = 'translate3d(' + V.x.toFixed(2) + 'px,' + V.y.toFixed(2) + 'px,0)' + (V.rot ? ' rotate(' + V.rot + 'deg)' : '');
+      V.zoomBtn.textContent = Math.round(V.zoom * 100) + '%';
+      V.el.classList.toggle('zoomed', V.zoom > 1.02);
+    }
+    function displayed() {
+      var W = V.spread.offsetWidth, H = V.spread.offsetHeight;
+      return (V.rot % 180) ? { w: H, h: W } : { w: W, h: H };
+    }
+    function clampPan() {
+      var d = displayed();
+      var mx = Math.max(0, (d.w - V.stage.clientWidth) / 2), my = Math.max(0, (d.h - V.stage.clientHeight) / 2);
+      V.x = clamp(V.x, -mx, mx); V.y = clamp(V.y, -my, my);
+    }
+    function settle() {
+      if (V.settleT) clearTimeout(V.settleT);
+      V.spread.classList.add('settling'); V.x = 0; V.y = 0; apply();
+      V.settleT = setTimeout(function () { V.spread.classList.remove('settling'); V.settleT = 0; }, 280);
+    }
+    function setZoom(z, ax, ay) {
+      var nz = clamp(Math.round(z * 100) / 100, 1, 4);
+      if (Math.abs(nz - V.zoom) < 0.005) return;
+      var r = V.stage.getBoundingClientRect();
+      var sx = (ax === undefined || ax === null ? r.width / 2 : ax - r.left) - r.width / 2;
+      var sy = (ay === undefined || ay === null ? r.height / 2 : ay - r.top) - r.height / 2;
+      var un = (sx - V.x) / V.zoom, vn = (sy - V.y) / V.zoom;
+      V.zoom = nz;
+      if (nz === 1) { V.x = 0; V.y = 0; }
+      else { V.x = sx - un * nz; V.y = sy - vn * nz; }
+      clampPan(); apply(); schedule(); updateMini();
+    }
+    function schedule() {
+      if (V.raf) return;
+      V.raf = requestAnimationFrame(function () { V.raf = 0; layout(); });
+    }
+
+    /* ── 미니맵 ── */
+    function updateMini() {
+      var show = V.zoom > 1.02 && V.stage.clientWidth > 0;
+      V.mini.hidden = !show;
+      if (!show) return;
+      var d = displayed(), sw = V.stage.clientWidth, sh = V.stage.clientHeight;
+      var maxW = Math.min(132, Math.max(72, sw * 0.2)), maxH = Math.max(64, sh * 0.28);
+      var s = Math.min(maxW / Math.max(1, d.w), maxH / Math.max(1, d.h));
+      var fw = Math.max(40, Math.round(d.w * s)), fh = Math.max(40, Math.round(d.h * s));
+      var cv = V.miniCv, dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (cv.width !== Math.round(fw * dpr) || cv.height !== Math.round(fh * dpr)) {
+        cv.width = Math.round(fw * dpr); cv.height = Math.round(fh * dpr);
+      }
+      cv.style.width = fw + 'px'; cv.style.height = fh + 'px';
+      var g = cv.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = '#0c1012'; g.fillRect(0, 0, fw, fh);
+      var pages = spreadPages(), W = V.spread.offsetWidth, H = V.spread.offsetHeight;
+      g.save(); g.translate(fw / 2, fh / 2); g.rotate(V.rot * Math.PI / 180); g.scale(s, s);
+      var x0 = -W / 2;
+      for (var i = 0; i < pages.length; i++) {
+        var im = V.cache.get(pages[i]);
+        var gap = pages.length > 1 ? Math.round(10 * V.zoom) : 0;
+        var lw = (W - gap * (pages.length - 1)) / pages.length;
+        if (im && im.complete && im.naturalWidth) {
+          g.drawImage(im, x0 + i * (lw + gap), -H / 2, lw, H);
+        } else {
+          g.fillStyle = '#1a2226'; g.fillRect(x0 + i * (lw + gap), -H / 2, lw, H);
+        }
+      }
+      g.restore();
+      /* 현재 보이는 영역 */
+      var left = (sw - d.w) / 2 + V.x, top = (sh - d.h) / 2 + V.y;
+      var visL = Math.max(left, 0), visT = Math.max(top, 0);
+      var visR = Math.min(left + d.w, sw), visB = Math.min(top + d.h, sh);
+      V.miniRect.style.left = (visL * s) + 'px'; V.miniRect.style.top = (visT * s) + 'px';
+      V.miniRect.style.width = Math.max(4, (visR - visL) * s) + 'px';
+      V.miniRect.style.height = Math.max(4, (visB - visT) * s) + 'px';
+      V.miniScale = s;
+    }
+    function miniJump(mx, my) {
+      var s = V.miniScale || 1, d = displayed();
+      var left = (V.stage.clientWidth - d.w) / 2, top = (V.stage.clientHeight - d.h) / 2;
+      V.x = d.w / 2 - (mx / s - left);
+      V.y = d.h / 2 - (my / s - top);
+      clampPan(); apply(); updateMini();
+    }
+
+    /* ── 페이지 이동 ── */
+    function render() {
+      V.two = resolveTwo();
+      var pages = spreadPages();
+      V.page = pages[0];
+      var label = pages.length > 1 ? pages[0] + '–' + pages[pages.length - 1] : String(pages[0]);
+      V.ind.textContent = label + ' / ' + V.m.pages;
+      V.range.value = String(V.page); V.jump.value = String(V.page);
+      layout(); preload(); syncModeButtons(); syncBookmark(); markThumbs();
+      scheduleProgress();
+      if (window.history && history.replaceState && V.el.isConnected) { /* URL은 건드리지 않는다 */ }
+    }
+    function goTo(p, keep) {
+      var np = clamp(Math.round(Number(p) || 1), 1, V.m.pages);
+      V.page = np;
+      if (!keep) { V.x = 0; V.y = 0; if (V.zoom !== 1) { V.zoom = 1; } }
+      render();
+    }
+    function step(d) {
+      var pages = spreadPages(), first = pages[0], last = pages[pages.length - 1];
+      if (d > 0) { if (last >= V.m.pages) return; goTo(last + 1); }
+      else { if (first <= 1) return; goTo(first - 1); }
+    }
+    function scheduleProgress() {
+      clearTimeout(V.progT);
+      V.progT = setTimeout(function () { setProgress(V.m.id, V.page); paintCardsProgress(); }, 320);
+    }
+
+    /* ── 모드 버튼 ── */
+    function syncModeButtons() {
+      var one = el.querySelector('#magvModeOne'), two = el.querySelector('#magvModeTwo'), auto = el.querySelector('#magvModeAuto');
+      one.classList.toggle('on', V.mode === 'one');
+      two.classList.toggle('on', V.mode === 'two');
+      auto.classList.toggle('on', V.mode === 'auto');
+      one.setAttribute('aria-pressed', String(V.mode === 'one'));
+      two.setAttribute('aria-pressed', String(V.mode === 'two'));
+      auto.setAttribute('aria-pressed', String(V.mode === 'auto'));
+      var pb = el.querySelector('#magvPair');
+      pb.textContent = V.pair ? '1-2 펼침' : '표지 단독';
+      pb.classList.toggle('on', V.pair);
+      pb.disabled = !V.two;
+      pb.title = '두 쪽 기준: ' + (V.pair ? '1-2 / 3-4 처럼 표지부터 두 쪽씩' : '1(표지 단독) / 2-3 / 4-5');
+      V.rotBtn.textContent = V.rot + '°';
+      V.bgBtn.textContent = el.classList.contains('magv-light') ? '밝게' : '어둡게';
+      V.bgBtn.classList.toggle('on', el.classList.contains('magv-light'));
+      V.fsBtn.textContent = (document.fullscreenElement === el) ? '창 모드' : (el.classList.contains('magv-pseudo-fs') ? '창 모드' : '전체화면');
+    }
+    function setMode(mode) {
+      V.mode = mode; lsSet(LS.mode, mode);
+      render(); layout();
+      if (mode === 'auto') toast(V.two ? '자동 — 이 화면에서는 양면으로 봅니다' : '자동 — 이 화면에서는 단면으로 봅니다');
+    }
+    function togglePair() {
+      V.pair = !V.pair; lsSet(LS.pair, V.pair ? 'pair' : 'cover');
+      V.x = 0; V.y = 0; render();
+      if (V.pair) toast('두 쪽 기준 — 1-2 / 3-4 처럼 표지부터 두 쪽씩'); else toast('두 쪽 기준 — 1(표지 단독) / 2-3 / 4-5');
+    }
+    function rotate() {
+      V.rot = (V.rot + 90) % 360; lsSet(LS.rot, String(V.rot));
+      V.zoom = 1; V.x = 0; V.y = 0;
+      apply(); layout(); syncModeButtons(); updateMini();
+      toast('화면 ' + V.rot + '° 회전');
+    }
+
+    /* ── 화면 보정 ── */
+    function applyAdjust(b, c, s, save) {
+      el.style.setProperty('--mag-b', (b / 100).toFixed(3));
+      el.style.setProperty('--mag-c', (c / 100).toFixed(3));
+      el.classList.toggle('sharpening', s > 0);
+      V.kernel.setAttribute('kernelMatrix', sharpenKernel(s));
+      if (save) { lsJsonSet(LS.adj, { b: b, c: c, s: s }); lsSet(LS.sharp, s > 0 ? 'on' : 'off'); }
+      V.adjBtn.classList.toggle('on', b !== 100 || c !== 100 || s !== 0);
+    }
+
+    /* ── 전체 화면 ── */
+    function toggleFull() {
+      if (document.fullscreenElement) { (document.exitFullscreen || function () { }).call(document); return; }
+      if (el.classList.contains('magv-pseudo-fs')) { el.classList.remove('magv-pseudo-fs'); syncModeButtons(); setTimeout(layout, 60); return; }
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!req) { el.classList.add('magv-pseudo-fs'); syncModeButtons(); setTimeout(layout, 60); return; }
+      var p;
+      try { p = req.call(el); } catch (e) { p = null; }
+      if (p && p.catch) p.catch(function () { el.classList.add('magv-pseudo-fs'); syncModeButtons(); setTimeout(layout, 60); });
+      setTimeout(function () { if (document.fullscreenElement !== el && !el.classList.contains('magv-pseudo-fs')) { el.classList.add('magv-pseudo-fs'); syncModeButtons(); setTimeout(layout, 60); } }, 400);
+    }
+
+    /* ── 배경 ── */
+    function toggleBg() {
+      var light = !el.classList.contains('magv-light');
+      el.classList.toggle('magv-light', light);
+      lsSet(LS.bg, light ? 'light' : 'dark');
+      syncModeButtons(); updateMini();
+      if (V.thumbSheet.hidden === false) { }
+    }
+
+    /* ── 토스트 ── */
+    function toast(text, actLabel, act) {
+      V.toastText.textContent = text;
+      V.toast.hidden = false;
+      clearTimeout(V.toastT);
+      if (actLabel && act) {
+        V.toastAct.hidden = false; V.toastAct.textContent = actLabel;
+        V.toastAct.onclick = function () { act(); V.toast.hidden = true; };
+      } else { V.toastAct.hidden = true; V.toastAct.onclick = null; }
+      V.toastT = setTimeout(function () { V.toast.hidden = true; }, 4200);
+    }
+
+    /* ── 책갈피 ── */
+    function syncBookmark() {
+      var has = V.bm.indexOf(V.page) >= 0;
+      V.bmBtn.textContent = has ? '★' : '☆';
+      V.bmBtn.classList.toggle('on', has);
+      V.bmBtn.title = has ? '이 쪽 책갈피 해제 (B)' : '이 쪽 책갈피 (B)';
+    }
+    function toggleBookmark() {
+      var i = V.bm.indexOf(V.page);
+      if (i >= 0) { V.bm.splice(i, 1); toast(V.page + '쪽 책갈피를 지웠습니다'); }
+      else { V.bm.push(V.page); V.bm.sort(function (a, b) { return a - b; }); toast(V.page + '쪽을 책갈피에 담았습니다', '목록', openBm); }
+      var all = store.bookmarks(); all[V.m.id] = V.bm.slice(); setBookmarks(all);
+      syncBookmark(); drawBmList();
+    }
+    function drawBmList() {
+      var body = el.querySelector('#magvBmListBody'), note = el.querySelector('#magvBmNote');
+      note.textContent = V.bm.length ? V.bm.length + '쪽' : '';
+      if (!V.bm.length) { body.innerHTML = '<p class="magv-empty">아직 담은 쪽이 없습니다.<br>보던 쪽에서 <b>☆</b> 를 누르면 여기에 쌓입니다.</p>'; return; }
+      body.innerHTML = V.bm.map(function (p) {
+        return '<div class="magv-row"><button type="button" class="magv-row-main" data-bmgo="' + p + '"><b>' + p + '쪽</b><span>바로 이동</span></button>' +
+          '<button type="button" class="magv-btn magv-row-x" data-bmdel="' + p + '" aria-label="' + p + '쪽 책갈피 삭제">✕</button></div>';
+      }).join('');
+    }
+    function openBm() { closeSheets(); drawBmList(); V.bmSheet.hidden = false; }
+
+    /* ── 쪽 목록(썸네일) ── */
+    var thumbObserver = null;
+    function buildThumbs() {
+      var grid = el.querySelector('#magvThumbGrid');
+      if (grid.childElementCount) return;
+      var html = [], frag = document.createDocumentFragment();
+      for (var n = 1; n <= V.m.pages; n++) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'magv-thumb'; b.dataset.page = String(n);
+        b.setAttribute('aria-label', n + '쪽 열기');
+        b.innerHTML = '<span class="magv-thumb-ph"><img alt="" draggable="false" decoding="async" data-src="' + esc(magSrc(V.m, n)) + '"></span><b>' + (n === 1 ? '표지' : n) + '</b>';
+        frag.appendChild(b);
+      }
+      grid.appendChild(frag);
+      var scroller = el.querySelector('#magvThumbScroll');
+      /* 지연 로딩 + 동시 요청 6장 제한: 254쪽을 한꺼번에 받지 않는다 */
+      var queue = [], active = 0, MAX = 6;
+      function pump() {
+        while (active < MAX && queue.length) {
+          var img = queue.shift();
+          if (!img.isConnected || img.src || !img.dataset.src) continue;
+          active++;
+          (function (im) {
+            im.addEventListener('load', function () { active--; pump(); }, { once: true });
+            im.addEventListener('error', function () { active--; pump(); }, { once: true });
+            im.src = im.dataset.src; im.removeAttribute('data-src');
+          })(img);
+        }
+      }
+      if ('IntersectionObserver' in window) {
+        thumbObserver = new IntersectionObserver(function (rows) {
+          rows.forEach(function (r) {
+            if (!r.isIntersecting) return;
+            thumbObserver.unobserve(r.target);
+            queue.push(r.target);
+          });
+          pump();
+        }, { root: scroller, rootMargin: '240px 0px' });
+        Array.prototype.forEach.call(grid.querySelectorAll('img'), function (img) { thumbObserver.observe(img); });
+      } else {
+        queue.push.apply(queue, grid.querySelectorAll('img'));
+        pump();
+      }
+      grid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      grid.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    }
+    function markThumbs() {
+      var grid = el.querySelector('#magvThumbGrid');
+      if (!grid || !grid.childElementCount) return;
+      var pages = spreadPages();
+      Array.prototype.forEach.call(grid.children, function (cell) {
+        cell.classList.toggle('on', pages.indexOf(Number(cell.dataset.page)) >= 0);
+      });
+      var cur = grid.children[V.page - 1];
+      if (cur && !V.thumbSheet.hidden) { }
+    }
+    function openThumbs() {
+      closeSheets();
+      buildThumbs();
+      V.thumbSheet.hidden = false;
+      markThumbs();
+      var cur = el.querySelector('#magvThumbGrid').children[V.page - 1];
+      if (cur) setTimeout(function () { cur.scrollIntoView({ block: 'center' }); }, 20);
+    }
+
+    /* ── 목차 ── */
+    function openToc() {
+      closeSheets();
+      var list = TOC[V.m.id] || [];
+      var body = el.querySelector('#magvTocList');
+      if (!list.length) {
+        body.innerHTML = '<p class="magv-empty">이 잡지는 목차를 아직 정리하지 않았습니다.</p>';
+      } else {
+        body.innerHTML = list.map(function (s) {
+          return '<button type="button" class="magv-toc-row" data-tocgo="' + s.p + '"><b>' + s.p + '</b><span><i>' + esc(s.k) + '</i>' + esc(s.t) + '</span></button>';
+        }).join('') + '<p class="magv-toc-note">각 섹션이 시작하는 지면을 한 장씩 확인해 정리했습니다. 눌러서 바로 이동합니다.</p>';
+      }
+      V.tocSheet.hidden = false;
+    }
+
+    function closeSheets() {
+      V.thumbSheet.hidden = true; V.tocSheet.hidden = true; V.bmSheet.hidden = true; V.adjPanel.hidden = true;
+    }
+
+    /* ── 링크 복사 ── */
+    function shareUrl() {
+      var base = location.origin + location.pathname;
+      return base + '?tab=materials&mag=' + encodeURIComponent(V.m.id) + '&page=' + V.page;
+    }
+    function copyLink() {
+      var url = shareUrl();
+      var done = function (ok) { toast(ok ? '현재 쪽 링크를 복사했습니다 — ' + V.page + '쪽' : '링크: ' + url, ok ? null : null); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () { done(true); }, function () { fallbackCopy(url); });
+      } else fallbackCopy(url);
+    }
+    function fallbackCopy(url) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = url; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        ta.remove(); toast(ok ? '현재 쪽 링크를 복사했습니다 — ' + V.page + '쪽' : '링크: ' + url);
+      } catch (e) { toast('링크: ' + url); }
+    }
+
+    /* ── 이벤트 ── */
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-v]');
+      if (b) {
+        var v = b.dataset.v;
+        if (v === 'prev') step(-1);
+        else if (v === 'next') step(1);
+        else if (v === 'mode-one') setMode('one');
+        else if (v === 'mode-two') setMode('two');
+        else if (v === 'mode-auto') setMode('auto');
+        else if (v === 'pair') togglePair();
+        else if (v === 'zoomin') setZoom(V.zoom + 0.25);
+        else if (v === 'zoomout') setZoom(V.zoom - 0.25);
+        else if (v === 'zoomreset') setZoom(1);
+        else if (v === 'adjust') { var openNow = V.adjPanel.hidden; closeSheets(); V.adjPanel.hidden = !openNow; V.adjBtn.classList.toggle('on', !openNow || V.adjBtn.classList.contains('on')); }
+        else if (v === 'adjclose') V.adjPanel.hidden = true;
+        else if (v === 'adjreset') {
+          el.querySelector('#magvB').value = 100; el.querySelector('#magvC').value = 100; el.querySelector('#magvS').value = 0;
+          el.querySelector('#magvBv').textContent = '100%'; el.querySelector('#magvCv').textContent = '100%'; el.querySelector('#magvSv').textContent = '0';
+          applyAdjust(100, 100, 0, true);
+        }
+        else if (v === 'rotate') rotate();
+        else if (v === 'bg') toggleBg();
+        else if (v === 'toc') openToc();
+        else if (v === 'thumbs') openThumbs();
+        else if (v === 'bookmark') toggleBookmark();
+        else if (v === 'bmlist') openBm();
+        else if (v === 'share') copyLink();
+        else if (v === 'full') toggleFull();
+        else if (v === 'close') close();
+        else if (v === 'jump') goTo(V.jump.value);
+        else if (v === 'sheetclose') closeSheets();
+        return;
+      }
+      var t = e.target.closest('[data-tocgo]');
+      if (t) { closeSheets(); goTo(t.dataset.tocgo); return; }
+      var g = e.target.closest('[data-bmgo]');
+      if (g) { closeSheets(); goTo(g.dataset.bmgo); return; }
+      var x = e.target.closest('[data-bmdel]');
+      if (x) {
+        var p = Number(x.dataset.bmdel), i = V.bm.indexOf(p);
+        if (i >= 0) V.bm.splice(i, 1);
+        var all = store.bookmarks(); all[V.m.id] = V.bm.slice(); setBookmarks(all);
+        syncBookmark(); drawBmList(); return;
+      }
+      var cell = e.target.closest('.magv-thumb');
+      if (cell) { closeSheets(); goTo(cell.dataset.page); return; }
+      /* 패널 바깥 클릭 시 보정 패널 닫기 */
+      if (!V.adjPanel.hidden && !e.target.closest('#magvAdj') && !e.target.closest('#magvAdjBtn')) V.adjPanel.hidden = true;
+    });
+
+    ['input'].forEach(function () { }); /* noop */
+    el.querySelector('#magvB').addEventListener('input', function (e) {
+      el.querySelector('#magvBv').textContent = e.target.value + '%';
+      applyAdjust(Number(e.target.value), Number(el.querySelector('#magvC').value), Number(el.querySelector('#magvS').value), true);
+    });
+    el.querySelector('#magvC').addEventListener('input', function (e) {
+      el.querySelector('#magvCv').textContent = e.target.value + '%';
+      applyAdjust(Number(el.querySelector('#magvB').value), Number(e.target.value), Number(el.querySelector('#magvS').value), true);
+    });
+    el.querySelector('#magvS').addEventListener('input', function (e) {
+      el.querySelector('#magvSv').textContent = e.target.value;
+      applyAdjust(Number(el.querySelector('#magvB').value), Number(el.querySelector('#magvC').value), Number(e.target.value), true);
+    });
+    V.range.addEventListener('input', function (e) { goTo(e.target.value, true); });
+    V.jump.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goTo(V.jump.value); } });
+
+    /* 미니맵 클릭·드래그 */
+    var miniDrag = null;
+    function miniPos(e) {
+      var r = V.miniCv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    V.mini.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      miniDrag = true;
+      try { V.mini.setPointerCapture(e.pointerId); } catch (err) { }
+      var p = miniPos(e); miniJump(p.x, p.y);
+    });
+    V.mini.addEventListener('pointermove', function (e) {
+      if (!miniDrag) return;
+      e.preventDefault();
+      var p = miniPos(e); miniJump(p.x, p.y);
+    });
+    ['pointerup', 'pointercancel'].forEach(function (t) {
+      V.mini.addEventListener(t, function () { miniDrag = null; });
+    });
+
+    /* 열람 정책: 우클릭·드래그·선택 방지 */
+    ['contextmenu', 'dragstart', 'selectstart'].forEach(function (t) { el.addEventListener(t, function (e) { e.preventDefault(); }); });
+
+    /* 확대·이동·스와이프 */
+    var stage = V.stage, drag = null, pinch = null, lastTap = 0;
+    var pts = new Map();
+    var SWIPE_MIN = 45, SWIPE_FLICK = 26, SWIPE_SPEED = 0.5, SWIPE_DOM = 1.15;
+    function isSwipe(d) { var ms = performance.now() - d.t; return Math.abs(d.dx) >= SWIPE_MIN || (Math.abs(d.dx) >= SWIPE_FLICK && Math.abs(d.dx) / Math.max(1, ms) >= SWIPE_SPEED); }
+    stage.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      /* 알림·미니맵 위에서는 포인터 캡처를 걸지 않는다(버튼 클릭이 살아 있어야 한다) */
+      if (e.target.closest('.magv-toast, .magv-mini')) return;
+      try { stage.setPointerCapture(e.pointerId); } catch (err) { }
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) {
+        if (V.settleT) { clearTimeout(V.settleT); V.settleT = 0; }
+        V.spread.classList.remove('settling');
+        drag = { x: e.clientX, y: e.clientY, ox: V.x, oy: V.y, moved: 0, dx: 0, dy: 0, touch: e.pointerType === 'touch', t: performance.now(), swipe: false };
+        stage.classList.add('grabbing');
+      } else if (pts.size === 2) {
+        if (drag && drag.touch && V.zoom <= 1.02) settle();
+        var a = Array.from(pts.values())[0], b = Array.from(pts.values())[1];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: V.zoom };
+        drag = null;
+      }
+    });
+    stage.addEventListener('pointermove', function (e) {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) {
+        var a = Array.from(pts.values())[0], b = Array.from(pts.values())[1];
+        var d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch.d > 10) setZoom(pinch.z * d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        return;
+      }
+      if (!drag) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.dx = dx; drag.dy = dy; drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+      if (V.zoom > 1.02) {
+        drag.swipe = false; V.x = drag.ox + dx; V.y = drag.oy + dy; clampPan(); apply(); updateMini(); return;
+      }
+      if (!drag.touch) return;
+      if (!drag.swipe && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * SWIPE_DOM) drag.swipe = true;
+      if (!drag.swipe) { V.x = 0; V.y = 0; apply(); return; }
+      V.x = clamp(dx * 0.3, -72, 72); V.y = clamp(dy * 0.12, -40, 40); apply();
+    });
+    var endPointer = function (e) {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (pts.size === 0) {
+        var d = drag; drag = null; stage.classList.remove('grabbing');
+        if (d && d.touch && V.zoom <= 1.02 && d.swipe) {
+          if (d.dx < 0 && isSwipe(d)) { settle(); step(1); return; }
+          if (d.dx > 0 && isSwipe(d)) { settle(); step(-1); return; }
+          settle(); return;
+        }
+        if (d && d.moved < 8 && e.pointerType === 'touch') {
+          var now = Date.now();
+          if (now - lastTap < 320) { setZoom(V.zoom > 1 ? 1 : 2); lastTap = 0; } else lastTap = now;
+        }
+      }
+    };
+    stage.addEventListener('pointerup', endPointer); stage.addEventListener('pointercancel', endPointer);
+    stage.addEventListener('wheel', function (e) {
+      if (!V.adjPanel.hidden && e.target.closest('#magvAdj')) return;
+      e.preventDefault();
+      var st = e.ctrlKey ? 0.08 : 0.15;
+      setZoom(V.zoom + (e.deltaY < 0 ? st : -st), e.clientX, e.clientY);
+    }, { passive: false });
+    stage.addEventListener('dblclick', function (e) { e.preventDefault(); setZoom(V.zoom > 1.01 ? 1 : 2, e.clientX, e.clientY); });
+
+    /* 키보드 */
+    V.onKey = function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) {
+        if (e.key === 'Escape') { t.blur(); }
+        return;
+      }
+      var k = e.key;
+      if (k === 'Escape') {
+        if (!V.thumbSheet.hidden || !V.tocSheet.hidden || !V.bmSheet.hidden || !V.adjPanel.hidden) { closeSheets(); return; }
+        if (document.fullscreenElement) { document.exitFullscreen(); return; }
+        if (el.classList.contains('magv-pseudo-fs')) { el.classList.remove('magv-pseudo-fs'); syncModeButtons(); return; }
+        close(); return;
+      }
+      if (k === 'ArrowRight' || k === 'PageDown' || k === ' ') { e.preventDefault(); step(1); return; }
+      if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); step(-1); return; }
+      if (k === 'Home') { e.preventDefault(); goTo(1); return; }
+      if (k === 'End') { e.preventDefault(); goTo(V.m.pages); return; }
+      if (k === '+' || k === '=') { e.preventDefault(); setZoom(V.zoom + 0.25); return; }
+      if (k === '-' || k === '_') { e.preventDefault(); setZoom(V.zoom - 0.25); return; }
+      if (k === '0') { setZoom(1); return; }
+      if (k === 'b' || k === 'B') { toggleBookmark(); return; }
+      if (k === 'c' || k === 'C') { var openNow = V.adjPanel.hidden; closeSheets(); V.adjPanel.hidden = !openNow; return; }
+      if (k === 't' || k === 'T') { openToc(); return; }
+      if (k === 'g' || k === 'G') { openThumbs(); return; }
+      if (k === 'r' || k === 'R') { rotate(); return; }
+      if (k === 's' || k === 'S') { toggleBg(); return; }
+      if (k === 'f' || k === 'F') { toggleFull(); }
+    };
+    V.onFs = function () { syncModeButtons(); setTimeout(layout, 120); };
+    V.onResize = function () {
+      /* 자동 모드: 화면 폭이 바뀌면 단면↔양면을 다시 판단한다 */
+      var was = V.two, now = resolveTwo();
+      if (now !== was) { V.x = 0; V.y = 0; render(); return; }
+      schedule(); syncModeButtons();
+    };
+    V.onHash = function () { close(); };
+
+    document.addEventListener('keydown', V.onKey);
+    window.addEventListener('resize', V.onResize);
+    window.addEventListener('hashchange', V.onHash);
+    document.addEventListener('fullscreenchange', V.onFs);
+
+    V.toastX.onclick = function () { V.toast.hidden = true; };
+
+    applyAdjust(adj.b, adj.c, adj.s, false);
+    syncModeButtons();
+
+    /* 이어보기: 지정된 쪽이 없으면 마지막으로 보던 쪽으로 */
+    var resume = 0;
+    if (!startPage && prog > 1) resume = prog;
+    if (resume) V.page = clamp(resume, 1, V.m.pages);
+
+    render();
+
+    if (resume) {
+      setTimeout(function () {
+        toast('마지막으로 보던 ' + resume + '쪽에서 이어봅니다', '처음부터', function () { goTo(1); });
+      }, 220);
+    }
+    return true;
+  }
+
+  /* ── 자료실 카드에 이어보기 표시 ── */
+  function paintCardsProgress() {
+    var grid = document.querySelector('#mtabMag');
+    if (!grid) return;
+    var prog = store.progress(), bms = store.bookmarks();
+    Array.prototype.forEach.call(grid.querySelectorAll('[data-mag-open]'), function (b) {
+      var id = b.dataset.magOpen, p = Number(prog[id]) || 0, n = (bms[id] || []).length;
+      var host = b.parentElement;
+      var note = host && host.querySelector('.magv-progress-note');
+      if (!p && !n) { if (note) note.remove(); return; }
+      if (!note && host) {
+        note = document.createElement('span');
+        note.className = 'magv-progress-note';
+        host.appendChild(note);
+      }
+      if (note) note.textContent = (p > 1 ? '이어보기 ' + p + '쪽' : '') + (p > 1 && n ? ' · ' : '') + (n ? '책갈피 ' + n : '');
+    });
+  }
+  function decorateRetry() {
+    paintCardsProgress();
+    setTimeout(paintCardsProgress, 120);
+    setTimeout(paintCardsProgress, 500);
+  }
+  window.addEventListener('hashchange', decorateRetry);
+  document.addEventListener('DOMContentLoaded', decorateRetry);
+  setTimeout(decorateRetry, 800);
+
+  /* ── URL 직접 진입: ?tab=materials&mag=…&page=… ── */
+  function fromQuery() {
+    var sp;
+    try { sp = new URLSearchParams(location.search); } catch (e) { return; }
+    var mag = sp.get('mag'), page = Number(sp.get('page')) || 0;
+    if (!mag) return;
+    var known = magazineList().filter(function (x) { return x.id === mag; }).length > 0;
+    if (!known) return;
+    if (location.hash !== '#materials') { location.hash = 'materials'; }
+    var tries = 0;
+    (function wait() {
+      if (MAGV) return;
+      var card = document.querySelector('[data-mag-open]');
+      if (card || tries > 40) {
+        if (typeof window.openMagazine === 'function') window.openMagazine(mag, page || undefined);
+        return;
+      }
+      tries++;
+      setTimeout(wait, 120);
+    })();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fromQuery);
+  else fromQuery();
+
+  window.PAMagV = {
+    open: open, close: close,
+    isOpen: function () { return !!MAGV; },
+    toc: TOC,
+    current: function () { return S ? { id: S.m.id, page: S.page, mode: S.mode, pair: S.pair, rot: S.rot, zoom: S.zoom } : null; }
+  };
+})();
