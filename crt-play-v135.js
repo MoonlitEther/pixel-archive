@@ -589,37 +589,47 @@
     for (n = 0; n < 256; n++) { c = n; for (k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
     return t;
   })();
-  function crc32(u8) {
-    var c = 0xFFFFFFFF;
-    for (var i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
-    return (c ^ 0xFFFFFFFF) >>> 0;
-  }
+  // Keep original File objects as ZIP parts. Hash one slice at a time,
+  // including when the first selected file is a large Saturn data track.
   function zipFiles(files, name) {
-    var tasks = files.map(function (f) {
-      return f.arrayBuffer().then(function (buf) {
-        var u8 = new Uint8Array(buf);
-        return { name: f.name, data: u8, crc: crc32(u8) };
+    var entries = [];
+    return files.reduce(function(prev,f){
+      return prev.then(function(){
+        var c=0xFFFFFFFF,pos=0;
+        function step(){
+          if (pos===f.size) {
+            entries.push({name:f.name,data:f,crc:(c^0xFFFFFFFF)>>>0});
+            return;
+          }
+          return f.slice(pos,pos+4194304).arrayBuffer().then(function(buf){
+            var bytes=new Uint8Array(buf);
+            if(!bytes.length)throw Error('파일을 읽지 못했습니다');
+            for(var i=0;i<bytes.length;i++)c=CRC[(c^bytes[i])&255]^(c>>>8);
+            pos+=bytes.length;
+            return step();
+          });
+        }
+        return step();
       });
-    });
-    return Promise.all(tasks).then(function (entries) {
+    },Promise.resolve()).then(function(){
       var parts = [], central = [], offset = 0, enc = new TextEncoder();
       entries.forEach(function (e) {
         var nm = enc.encode(e.name);
         var lh = new DataView(new ArrayBuffer(30));
         lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
         lh.setUint16(8, 0, true); lh.setUint32(14, e.crc, true);
-        lh.setUint32(18, e.data.length, true); lh.setUint32(22, e.data.length, true);
+        lh.setUint32(18, e.data.size, true); lh.setUint32(22, e.data.size, true);
         lh.setUint16(26, nm.length, true); lh.setUint16(28, 0, true);
         parts.push(new Uint8Array(lh.buffer), nm, e.data);
         var cd = new DataView(new ArrayBuffer(46));
         cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true);
         cd.setUint16(8, 0x0800, true); cd.setUint16(10, 0, true);
-        cd.setUint32(16, e.crc, true); cd.setUint32(20, e.data.length, true); cd.setUint32(24, e.data.length, true);
+        cd.setUint32(16, e.crc, true); cd.setUint32(20, e.data.size, true); cd.setUint32(24, e.data.size, true);
         cd.setUint16(28, nm.length, true);
 
         cd.setUint32(42, offset, true);
         central.push(new Uint8Array(cd.buffer), nm);
-        offset += 30 + nm.length + e.data.length;
+        offset += 30 + nm.length + e.data.size;
       });
       var cdSize = central.reduce(function (a, x) { return a + x.length; }, 0);
       var eocd = new DataView(new ArrayBuffer(22));
@@ -652,7 +662,9 @@
     var name = baseName(files[0].name) + '.zip';
     var sid = S.sys;
     var cands = byExt(extOf(files[0].name));
-    if (cands.length && !cands.some(function (c) { return c.id === S.sys; })) sid = cands[0].id;
+    var bundle = (cur.id==='saturn' && files.some(function(f){return /\.(cue|ccd|mds)$/i.test(f.name);})) ||
+      (cur.id==='dos' && files.some(function(f){return /\.(exe|com|bat|conf)$/i.test(f.name);}));
+    if (!bundle && cands.length && !cands.some(function (c) { return c.id === S.sys; })) sid = cands[0].id;
     status('파일 ' + files.length + '개를 하나로 묶어 ' + sysOf(sid).ko + ' 코어로 실행합니다', true);
     zipFiles(files, name).then(function (zip) {
       launch({ sys: sid, name: baseName(name), fileName: zip.name || name, blob: zip, size: zip.size });
@@ -672,7 +684,7 @@
       return;
     }
     if (ext === 'zip') {
-      if (cur.id === 'arcade' || cur.id === 'mame' || cur.id === 'neogeo' || cur.id === 'dos') { runAsIs(f, cur.id); return; }
+      if (cur.id === 'arcade' || cur.id === 'mame' || cur.id === 'neogeo' || cur.id === 'dos' || cur.id === 'saturn' || cur.id === 'psp') { runAsIs(f, cur.id); return; }
       status('압축 안의 롬 파일을 확인하는 중…', false);
       inspectZip(f).then(function (z) {
         if (!z.ok) { status('ZIP을 읽지 못했습니다 · ' + z.reason + ' · 압축을 풀거나 다시 압축해 주세요', true); return; }
@@ -946,7 +958,7 @@
       '.ejs_menu_bar,.ejs_virtualGamepad_open,.ejs_virtualGamepad_parent,.ejs_menu_button{display:none!important}' +
       'body.pa9-adv .ejs_menu_bar{display:flex!important}' +
       '</style><script src="pa-fps-v125.js?v=125"><\/script>' +
-      '<script src="pa-stream-v135.js?v=137c"><\/script></head><body><div id="game"></div><script>(function(){' +
+      '<script src="pa-stream-v135.js?v=138"><\/script></head><body><div id="game"></div><script>(function(){' +
       'var post=function(t,d){try{parent.postMessage({pa9:t,detail:d||""},"*")}catch(e){}};' +
       'var MAP={B:0,Y:1,SELECT:2,START:3,UP:4,DOWN:5,LEFT:6,RIGHT:7,A:8,X:9,L:10,R:11,L2:12,R2:13,L3:14,R3:15};' +
       'var put=function(b,d){var e=window.EJS_emulator;if(!e||!e.gameManager)return false;var i=MAP[b];' +
@@ -991,7 +1003,7 @@
       '.then(function(r){if(r&&r.fallback){cur.blob=null;return orig.call(self)}' +
       'self.fileName=r.fileName;try{self.config.gameUrl="game"}catch(e){}' +
       'post("stage","롬을 코어에 넣었습니다 · 코어 부팅 중…");return null})' +
-      '.catch(function(err){cur.blob=null;return orig.call(self)})};})();}' +
+      '.catch(function(err){if(cur.blob&&cur.blob.size>67108864&&o.core==="yabause"){post("error",err.message||"디스크 읽기 실패");return new Promise(function(){})}cur.blob=null;return orig.call(self)})};})();}' +
       'window.EJS_player="#game";window.EJS_core=o.core;window.EJS_gameUrl=src;' +
       'window.EJS_pathtodata="' + CDN + '";window.EJS_startOnLoaded=true;' +
       'window.EJS_threads=!!o.threads;window.EJS_color="' + ACCENT + '";' +

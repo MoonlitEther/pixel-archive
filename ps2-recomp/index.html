@@ -29,7 +29,13 @@
     #disc{width:100%;border-radius:10px;cursor:pointer}
     #disc::file-selector-button{background:var(--amber);color:var(--amber-ink);font-weight:700}
     #quick{margin-top:12px}
-    #quick-note{margin:0 0 12px;line-height:1.56}
+    #quick-note,#custom-note{margin:0 0 18px;line-height:1.56}
+    #quick-note p,#custom-note p{margin:0 0 12px}
+    #instructions summary{color:var(--teal)}
+    #instructions ol{padding-left:1.4em}
+    #instructions li{margin-bottom:9px}
+    #instructions pre{white-space:pre-wrap;overflow-wrap:anywhere}
+    #switch{font-size:.9rem}
     #report{margin-top:16px;max-height:none}
     #result:empty{display:none}
     #result{overflow-wrap:anywhere}
@@ -54,11 +60,26 @@
   <h1>갓 오브 워 2</h1>
   <div class="modes" role="group" aria-label="실행 방식">
     <button id="standard" aria-pressed="true">바로 실행<small>Play! · 디스크만 필요</small></button>
-    <button id="custom" aria-pressed="false">Web Recomp<small>개인 빌드 필요</small></button>
+    <button id="custom" aria-pressed="false">Web Recomp<small>PC에서 최초 1회 준비</small></button>
   </div>
   <section class="panel">
-    <p id="quick-note">ISO 또는 DVD CHD를 선택하면 Play!에서 자동으로 시작합니다. 별도 설치 없이 기기에서 실행하며 기종과 게임에 따라 느리거나 부팅에 실패할 수 있습니다.</p>
-    <p id="custom-note" hidden>디스크와 이 디스크로 만든 개인 빌드를 선택하세요. Web Recomp는 기본 해상도 1배로 시작합니다.</p>
+    <div id="quick-note"><p>디스크를 고르면 Play!로 시작합니다. 모바일에서 새 게임 선택 후 오프닝이 진행되지 않거나 소리가 끊기는 사례가 있습니다.</p>
+      <button type="button" class="btn" id="switch">Web Recomp로 전환</button></div>
+    <div id="custom-note" hidden>
+      <p>PC에서 한 번 준비한 뒤 휴대폰에서 디스크와 개인 빌드를 함께 선택합니다. 한국판의 오프닝과 전투 구동은 아직 확인되지 않았습니다.</p>
+      <details id="instructions">
+        <summary>Windows에서 개인 빌드 만들기</summary>
+        <ol>
+          <li>WSL 2의 기본 배포판을 Ubuntu로 설정하고 최초 사용자 설정을 마치세요.</li>
+          <li><a href="./Pixel-Recomp-0.6.cmd" download>Pixel-Recomp-0.6.cmd</a>를 PC에 저장해 실행하고 원본 ISO를 고르세요. E 드라이브가 있으면 거기서 열립니다.</li>
+          <li>처음에는 <a href="https://github.com/snuri00/ps2-web-recomp" target="_blank" rel="noopener noreferrer">PS2 Web Recomp</a>와 컴파일 도구를 내려받습니다. Ubuntu 패키지 설치 시 암호를 요청할 수 있습니다.</li>
+          <li>완료되면 열린 폴더에서 <code>game.ps2web</code>만 휴대폰으로 복사하세요. 같은 원본으로 만든 DVD CHD가 휴대폰에 있으면 ISO를 다시 복사할 필요가 없습니다.</li>
+        </ol>
+        <p>Ubuntu 터미널에서도 파일을 저장한 폴더에서 실행할 수 있습니다.</p>
+        <pre>bash Pixel-Recomp-0.6.cmd "/mnt/e/PS2/Game.iso"</pre>
+        <p>경로는 실제 ISO 위치로 바꿔 주세요. 게임과 빌드는 업로드하거나 공유하지 마세요.</p>
+      </details>
+    </div>
     <div id="options">
       <label for="preset">실행 설정</label>
       <select id="preset">
@@ -67,7 +88,7 @@
         <option value="half">저부하 · EE 50% (실험)</option>
         <option value="stock">호환 · 기존 엔진</option>
       </select>
-      <p id="description">소리 보정이 자동으로 켜집니다. 느리면 균형 모드로 같은 구간을 비교하세요.</p>
+      <p id="description">소리 보정은 자동으로 켜집니다. EE를 낮춰도 오프닝이 진행되지 않을 수 있습니다.</p>
     </div>
     <h2><label for="disc">게임 디스크</label></h2>
     <input type="file" id="disc" accept=".iso,.chd" disabled>
@@ -86,14 +107,6 @@
     <p>일반 실행에는 <a href="https://purei.org/">Play!</a> 웹 엔진을 사용합니다. 다음 실행을 위해 공개 엔진 파일만 캐시합니다. 게임과 BIOS는 제공하지 않습니다. 본인 소유의 디스크를 사용하세요.</p>
   </details>
   <div id="advanced" hidden>
-  <details class="panel">
-    <summary>처음이라면 · Windows에서 개인 빌드 만들기</summary>
-    <p>최초 빌드에는 원본 ISO와 Windows의 WSL 2 Ubuntu가 필요합니다. 이미 이 ISO로 만든 개인 빌드가 있으면 그대로 사용하세요. <a href="./ps2-recomp-build-v0.5.sh" download>빌드 스크립트 받기</a> 후 파일이 있는 폴더에서 Ubuntu 터미널을 열고 아래 명령을 실행하세요. Windows 파일 선택 창에서 원본 ISO를 고르세요. E 드라이브가 있으면 그곳에서 시작합니다.</p>
-    <pre>bash ps2-recomp-build-v0.5.sh</pre>
-    <p>선택 창이 열리지 않으면 경로를 직접 입력하세요. 아래 예시의 경로를 실제 ISO 위치로 바꿔 주세요.</p>
-    <pre>bash ps2-recomp-build-v0.5.sh "/mnt/e/PS2/Game.iso"</pre>
-    <p>처음에는 <a href="https://github.com/snuri00/ps2-web-recomp" target="_blank" rel="noopener noreferrer">PS2 Web Recomp</a> 소스와 도구를 내려받고 Ubuntu 패키지 설치에 관리자 암호를 요청할 수 있습니다. 완료되면 표시되는 private-web 폴더의 파일을 모두 선택하세요. 빌드와 ISO는 공개하거나 업로드하지 마세요.</p>
-  </details>
   <details class="panel" id="capabilities">
     <summary id="summary">브라우저 확인 중…</summary>
     <pre id="checks" aria-live="polite"></pre>
@@ -101,7 +114,7 @@
   </details>
   <section class="panel">
     <h2><label for="build">개인 빌드 파일</label></h2>
-    <p>ps2web.html, .js, .wasm, .data와 manifest.json을 함께 선택하세요. 같은 사이트 권한으로 코드가 실행되므로 직접 만든 빌드만 사용하세요.</p>
+    <p><code>game.ps2web</code> 하나를 선택하세요. 이전 버전은 private-web 폴더의 파일을 모두 선택하세요. 사이트 권한으로 코드가 실행되므로 직접 만든 빌드만 사용하세요.</p>
     <input id="build" type="file" multiple>
     <div class="actions">
       <button id="prepare" class="btn primary">파일 검증</button>
@@ -116,6 +129,6 @@
 <section id="player" hidden>
   <div id="toolbar"><span id="live"></span><button id="stop">플레이어 닫기 ×</button></div>
 </section>
-<script type="module" src="./lab.js?v=8"></script>
+<script type="module" src="./lab.js?v=9"></script>
 </body>
 </html>

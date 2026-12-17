@@ -43,7 +43,7 @@ const $ = id => document.getElementById(id);
 const required = ["ps2web.html", "ps2web.js", "ps2web.wasm", "ps2web.data"];
 const MiB = 1024 ** 2;
 let session = null, frame = null, generation = 0, observer;
-let reads = 0, previousStats = "", samples = [];
+let reads = 0, previousStats = "", samples = [], engineError = "";
 
 function accepts(body) {
   const header = [0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,10];
@@ -89,9 +89,16 @@ function mode(direct) {
   $("quick").hidden = !direct || !$("disc").files.length;
   if (!direct) checks();
 }
-$("standard").onclick = () => mode(true);
-$("custom").onclick = () => mode(false);
-if (location.hash === "#recomp") mode(false);
+function selectMode(direct) {
+  history.replaceState(null, "", location.pathname + location.search + (direct ? "" : "#recomp"));
+  mode(direct);
+}
+$("standard").onclick = () => selectMode(true);
+$("custom").onclick = () => selectMode(false);
+$("switch").onclick = () => selectMode(false);
+const selectEngine = () => mode(location.hash !== "#recomp");
+addEventListener("hashchange",selectEngine);
+selectEngine();
 if (crossOriginIsolated) $("disc").disabled = false;
 else $("result").textContent = "브라우저 격리 준비 중입니다. 자동으로 새로고침되지 않으면 최신 Chrome 또는 Edge에서 페이지를 다시 열어 주세요.";
 
@@ -106,6 +113,45 @@ async function inspect(disc) {
     throw Error("ISO9660 디스크 정보를 확인할 수 없습니다.");
   return pvd;
 }
+const component = /^(?:ps2web\.(?:html|js|wasm|data)|[\w.-]+\.(?:worker\.js|mjs))$/;
+async function openBuild(input) {
+  const files = new Map();
+  if (input.some(f => /\.ps2web$/i.test(f.name))) {
+    if (input.length !== 1) throw Error("개인 빌드에서 .ps2web 파일 하나만 선택하세요.");
+    const file = input[0];
+    const header = await readBytes(file,0,12);
+    if (header.length !== 12 || new TextDecoder().decode(header.subarray(0,8)) !== "PS2WEB1\n")
+      throw Error("개인 빌드 파일 형식이 다릅니다.");
+    const size = new DataView(header.buffer).getUint32(8,true);
+    let offset = 12+size;
+    if (!size || size > MiB || offset >= file.size) throw Error("개인 빌드 헤더 크기 오류");
+    const manifest = file.slice(12,offset);
+    let meta;
+    try { meta = JSON.parse(await manifest.text()); }
+    catch { throw Error("개인 빌드 헤더가 손상됐습니다."); }
+    if (meta?.schema !== 1 || !meta.iso || !meta.files || typeof meta.files !== "object" ||
+        Array.isArray(meta.files) || Object.keys(meta.files).length > 32)
+      throw Error("개인 빌드 목록이 잘못됐습니다.");
+    files.set("manifest.json",manifest);
+    for (const name of Object.keys(meta.files).sort()) {
+      const n = meta.files[name]?.size;
+      if (!component.test(name) || !Number.isSafeInteger(n) || n<=0 || n>512*MiB || offset+n>file.size)
+        throw Error("개인 빌드 구성 또는 크기 오류 · "+name);
+      files.set(name,file.slice(offset,offset+n));
+      offset+=n;
+    }
+    if (offset!==file.size) throw Error("개인 빌드 전체 크기 불일치");
+  } else {
+    for (const f of input) {
+      if (files.has(f.name)) throw Error("중복 파일 · "+f.name);
+      if (!component.test(f.name) && !["manifest.json","SHA256SUMS.txt"].includes(f.name))
+        throw Error("개인 빌드 파일만 선택하세요 · "+f.name);
+      files.set(f.name,f);
+    }
+  }
+  return files;
+}
+
 async function verify(files, disc, id) {
   const manifest = files.get("manifest.json");
   if (!manifest) return "manifest.json 없음 · ISO와 빌드의 일치 여부는 미확인";
@@ -151,7 +197,7 @@ function attachDisc(player) {
     const {start,end} = span, length = end-start+1;
     let part;
     try { part = file.compressed ? await file.slice(start,end+1) : file.slice(start,end+1); }
-    catch (e) { $("live").textContent = e.message; throw e; }
+    catch (e) { engineError = "디스크 읽기 실패 · "+start+" · "+e.message; $("live").textContent = engineError; throw e; }
     reads++;
     return new player.Response(part,{status:206,headers:{
       ...headers, "Content-Range":'bytes '+start+'-'+end+'/'+file.size, "Content-Length":String(length)
@@ -212,7 +258,7 @@ $("disc").onchange = async () => {
 $("build").onchange = reset;
 $("preset").onchange = () => {
   $("description").textContent = {
-    direct:"소리 보정이 자동으로 켜집니다. 느리면 균형 모드로 같은 구간을 비교하세요.",
+    direct:"소리 보정은 자동으로 켜집니다. EE를 낮춰도 오프닝이 진행되지 않을 수 있습니다.",
     balance:"PS2 CPU를 75%로 설정하고 소리 보정을 적용합니다. 동작이 느려지거나 영상이 어긋나면 기본으로 돌리세요.",
     half:"PS2 CPU의 가상 클럭을 절반으로 줄입니다. 움직임이 더 느려지거나 소리·영상이 어긋나면 기본으로 되돌리세요.",
     stock:"호환성 문제를 비교할 때 사용하세요. 연산 최적화와 클럭 조정을 끕니다."
@@ -329,14 +375,9 @@ $("prepare").onclick = async () => {
   try {
     const missing = features().filter(([,v]) => !v).map(([n]) => n);
     if (missing.length) throw Error("필수 기능 미지원 · "+missing.join(", ")+"\n최신 Chrome 또는 Edge에서 새로고침하세요.");
-    const disc = await currentDisc(), files = new Map();
+    const disc = await currentDisc();
+    const files = await openBuild([...$("build").files]);
     if (id !== generation) return;
-    for (const f of $("build").files) {
-      if (files.has(f.name)) throw Error("중복 파일 · "+f.name);
-      if (!/^(?:ps2web\.(?:html|js|wasm|data)|[\w.-]+\.(?:worker\.js|mjs)|manifest\.json|SHA256SUMS\.txt)$/.test(f.name))
-        throw Error("private-web 폴더의 빌드 파일만 선택하세요 · "+f.name);
-      files.set(f.name,f);
-    }
     if (disc.compressed && !await upgraded && sw?.controller?.scriptURL !== workerURL) throw Error("CHD 지원 업데이트가 필요합니다. 새로고침하세요.");
     const pvd = await inspect(disc);
     for (const n of required) if (!files.get(n)?.size) throw Error("필수 파일 누락 · "+n);
@@ -375,14 +416,16 @@ function watchEngine() {
     const state = doc.getElementById("status")?.textContent || "";
     const data = stats.textContent;
     const match = /([\d.]+) fps \((\d+) on screen\)/i.exec(data);
-    if (/^Halted/i.test(state)) { $("live").textContent = state; return; }
+    if (/^Halted/i.test(state)) engineError = state;
+    if (engineError) { $("live").textContent = engineError; return; }
     if (match && data !== previousStats && !document.hidden) {
       samples.push([Number(match[1]),Number(match[2])]);
       if (samples.length > 60) samples.shift();
     }
     previousStats = data;
-    $("live").textContent = match ? '게임 '+match[1]+' FPS · 표시 '+match[2]+' FPS · 읽기 '+reads+'회'
-      : doc.getElementById("start")?.disabled === false ? "준비 완료 · Start를 누르세요" : state;
+    const slow = frame.contentWindow.Module?.gpuHelp;
+    $("live").textContent = match ? (slow ? "GPU 가속 미확인 · " : "")+'게임 '+match[1]+' FPS · 표시 '+match[2]+' FPS · 읽기 '+reads+'회'
+      : doc.getElementById("start")?.disabled === false ? (slow ? "GPU 가속 미확인 · Start로 시작" : "준비 완료 · Start를 누르세요") : state;
   };
   observer = new MutationObserver(update);
   for (const el of [stats,doc.getElementById("start"),doc.getElementById("status")])
@@ -392,7 +435,7 @@ function watchEngine() {
 $("run").onclick = openPlayer;
 function openPlayer() {
   if (frame || (standard ? !guest : !session)) return;
-  reads = 0; previousStats = ""; samples = [];
+  reads = 0; previousStats = ""; samples = []; engineError = "";
   $("launcher").hidden = true;
   $("player").hidden = false;
   document.body.classList.add("playing");
@@ -400,7 +443,7 @@ function openPlayer() {
   frame = document.createElement("iframe");
   frame.title = standard ? "Play!" : "PS2 Web Recomp";
   frame.allow = "fullscreen; gamepad; autoplay; cross-origin-isolated";
-  frame.src = standard ? "./quick.html?v=8" : session.url.href;
+  frame.src = standard ? "./quick.html?v=9" : session.url.href;
   frame.onload = standard ? null : watchEngine;
   $("player").append(frame);
 };
@@ -438,7 +481,7 @@ $("stop").onclick = () => {
     $("quick").focus();
     return;
   }
-  $("report").textContent = "직접 읽기 요청 "+reads+"회 · " + (samples.length ?
+  $("report").textContent = (engineError ? engineError+"\n" : "")+"직접 읽기 요청 "+reads+"회 · " + (samples.length ?
     "최근 "+samples.length+"회 측정 평균 · 게임 "+avg(0)+" FPS / 화면 표시 "+avg(1)+" FPS" : "측정된 게임 프레임 없음");
   $("run").focus();
 };

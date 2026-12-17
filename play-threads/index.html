@@ -38,6 +38,7 @@
                 </select>
               </label>
             </div>
+            <label class="pt-syswrap"><input type="checkbox" id="pt-manual"> 도스 시작 파일·CD 직접 선택</label>
             <div class="pt-lib" id="pt-lib"></div>
             <div class="pt-note">롬은 브라우저 안에서만 열립니다 · 여러 파일을 고르면 하나로 묶습니다</div>
             <a class="pt-note pt-back" href="../index.html#home">← PIXEL ARCHIVE 홈</a>
@@ -103,7 +104,24 @@
   <div class="cabinet room-art pt-probe" id="pt-probe" aria-hidden="true"></div>
 </main>
 
+<style>
+#pt-chooser{width:min(88vw,390px);max-height:88dvh;box-sizing:border-box;background:#111c18;color:#edf8e9;border:1px solid #507464;border-radius:14px;padding:20px;font:14px/1.5 system-ui}
+#pt-chooser::backdrop{background:#050d0bc9}
+#pt-chooser h2{font-size:18px;margin:0 0 12px}
+#pt-chooser select,#pt-chooser button{background:#21342c;color:inherit;font:inherit;padding:10px;border:1px solid #527862;border-radius:8px}
+#pt-chooser select{width:100%;margin:4px 0 14px}
+#pt-chooser footer{display:flex;justify-content:flex-end;gap:8px}
+#pt-chooser button:last-child{background:#d0f58b;color:#11210c;font-weight:700}
+</style>
+<dialog id="pt-chooser" aria-labelledby="pt-choose-title">
+<form method="dialog">
+  <h2 id="pt-choose-title">도스 실행 설정</h2>
+  <label>시작 파일<select id="pt-runfile"></select></label>
+  <label>CD 이미지<select id="pt-image"></select></label>
+  <footer><button value="cancel">취소</button><button value="run">실행</button></footer>
+</form>
+</dialog>
 <input type="file" id="pt-file" hidden multiple>
-<script src="../pa-fps-v125.js?v=134b" defer></script><script src="../pa-pad-v125.js?v=134b" defer></script><script src="../pa-stream-v135.js?v=137c" defer></script><script src="player.js?v=137c" defer></script>
+<script src="../pa-fps-v125.js?v=134b" defer></script><script src="../pa-pad-v125.js?v=134b" defer></script><script src="../pa-stream-v135.js?v=138" defer></script><script src="player.js?v=138" defer></script>
 </body>
 </html>

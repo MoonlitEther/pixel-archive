@@ -1054,7 +1054,7 @@
         var ctext = latin1Str(cueFile.data);
         var ref = cueRef(ctext);
         if (!ref || !cueHas(list, ref)) {
-          var fixed = cuePatch(ctext, track.base);
+          var fixed = cuePatch(ctext, plan.keep);
           if (fixed.changed) {
             cueFile.data = latin1Bytes(fixed.text);
             changed = true;
@@ -1167,7 +1167,7 @@
       var shift = (blob.size - tailLen + eocd) - (cdOff + cdSize);
       function open(off, size) {
         return readCd(blob, off, size).catch(function (e) {
-          if (shift > 0 && shift < 8 * 1024 * 1024) return readCd(blob, off + shift, size);
+          if (shift > 0 && shift < 8 * 1024 * 1024) return readCd(blob, off + shift, size).then(function(list){list.forEach(function(e){e.lho+=shift;});return list;});
           throw e;
         });
       }
@@ -1215,6 +1215,7 @@
 
   function readEntryText(blob, e, max) {
     if (!e || e.usize > (max || 1048576)) return Promise.resolve(null);
+    if (e.dataOff==null || e.csize>2*(max||1048576)) return Promise.resolve(null);
     if (e.method === 0) return sliceBuf(blob, e.dataOff, e.dataOff + e.csize).then(function (b) { return new Uint8Array(b); });
     if (e.method !== 8) return Promise.resolve(null);
     return sliceBuf(blob, e.dataOff, e.dataOff + e.csize)
@@ -1327,7 +1328,7 @@
   var DOS_DIRNOISE = /(^|\/)(cd|cdrom|music|sound|sfx|movie|video|drivers?|utils?|temp|tmp|save|saves|backup|readme|docs?)$/i;
   var DOS_83 = /^[A-Za-z0-9_$#@!%&'()\-{}\[\]~`+]{1,8}$/;
 
-  function planDos(names, hintText, keepTree, mountText) {
+  function planDos(names, hintText, keepTree, mountText, selection) {
     var keep = [], dropped = 0, notes = [];
 
     names.forEach(function (e) {
@@ -1375,25 +1376,25 @@
 
     /* what the launcher's own autoexec.conf asks for: the folder it cds into,
        the CD image it mounts and the command it runs */
-    var want = '', wantCd = '', wantDir = '';
-    var lines = String(hintText || '').split(/\r?\n/).map(function (s) { return s.trim(); })
-      .filter(function (s) { return s && s.charAt(0) !== '@' && !/^rem\b/i.test(s); });
-    lines.forEach(function (ln) {
-      var m;
-      /* v1.37c — a bare drive switch (`C:`, `d:`) moves DOS to another drive; it
-         is not the command to run. It used to be taken as `want`, so the real
-         line after it (`cd GAME` / `GAME.EXE`) was dropped and the conf booted
-         into the launcher's own prompt instead of the game. */
-      if (/^[a-z]:[\\\/]?$/i.test(ln)) return;
-      if ((m = /^cd\s+(.+)$/i.exec(ln))) { wantDir = m[1].replace(/^["']|["']$/g, '').trim(); return; }
-      if (/^(imgmount|mount)\b/i.test(ln)) {
-        if (!/(cdrom|\-t\s*iso)/i.test(ln)) return;
-        var q = /"([^"]+)"/.exec(ln);
-        if (q) wantCd = q[1];
+    // Keep command lines from [autoexec], never [sdl]/[dosbox] settings.
+    // Try every actual command in order; setup lines need not be the game.
+    var commands = [], wantCd = '', wantDir = '';
+    String(hintText || '').split(/\r?\n/).forEach(function (line) {
+      var ln = line.trim().replace(/^@\s*/, ''), m;
+      if (!ln || /^[;#:\[]/.test(ln) || /^[a-z]:[\\\/]?$/i.test(ln)) return;
+      if ((m = /^(?:cd|chdir)\s+(?:\/d\s+)?(.+)$/i.exec(ln))) {
+        var dir=m[1].replace(/^["']|["']$/g,'').replace(/\\/g,'/').trim();
+        if (/^(?:[a-z]:|\/)/i.test(dir)) wantDir='';
+        dir=dir.replace(/^[a-z]:/i,'').replace(/^\/+|\/+$/g,'');
+        wantDir=[wantDir,dir].filter(Boolean).join('/');
         return;
       }
-      if (/^(mount|imgmount|cls|set|setver|keyb|lh|loadfix|mixer|echo|path|prompt|break|ver|if|goto|call)\b/i.test(ln)) return;
-      if (!want) want = ln;
+      if ((m=/^imgmount\s+[a-z]:?\s+(?:"([^"]+)"|(\S+))/i.exec(ln))) {
+        if (!wantCd) wantCd = m[1] || m[2];
+        return;
+      }
+      if (/^(mount|imgmount|cls|set|setver|keyb|lh|loadfix|mixer|echo|path|prompt|break|ver|if|goto|rem|exit|pause|choice)\b/i.test(ln)) return;
+      commands.push({line:ln.replace(/^call\s+/i,''),dir:wantDir});
     });
 
     function baseNoExt(v) { return String(v).toLowerCase().replace(/\.[a-z0-9]{1,5}$/, ''); }
@@ -1401,19 +1402,18 @@
     /* a name from the launcher → the entry it means. The name may be the original
        (Korean) one, its DOS alias, or the same name without an extension. */
     function find(tok, onlyDir) {
-      var t = String(tok || '').replace(/^["']|["']$/g, '').trim();
-      if (!t) return null;
-      var words = t.replace(/\\/g, '/').split(/\s+/);
-      var seg = words[0].split('/');
-      var b = seg[seg.length - 1].toLowerCase();
+      var t=String(tok || '').trim(), parts=/^(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s+(.*))?$/.exec(t);
+      if (!parts) return null;
+      var path=(parts[1] || parts[2] || parts[3]).replace(/\\/g,'/').replace(/^[a-z]:/i,'');
+      var seg=path.split('/'), b=seg.pop().toLowerCase();
       if (!b) return null;
-      var sub = (seg.length > 1 ? seg.slice(0, -1).join('/') : (onlyDir || '')).toLowerCase().replace(/^\.?\/*/, '').replace(/\/+$/, '');
+      var sub=(seg.join('/') || onlyDir || '').toLowerCase().replace(/^\.?\/*/, '').replace(/\/+$/, '');
       var hits = keep.filter(function (e) {
         var ob = e.short.split('/').pop().toLowerCase(), ab = e.base.toLowerCase();
         if (b !== ob && b !== ab && !(b.indexOf('.') < 0 && (b === baseNoExt(ob) || b === baseNoExt(ab)))) return false;
         if (!sub) return true;
         var sh = e.short.toLowerCase(), ou = e.out.toLowerCase();
-        return sh.indexOf(sub) === 0 || ou.indexOf(sub) === 0 ||
+        return sh.indexOf(sub+'/') === 0 || ou.indexOf(sub+'/') === 0 ||
                (e.dir && (e.dir.toLowerCase() === sub || e.dir.toLowerCase().slice(-sub.length) === sub));
       });
       if (!hits.length && sub) {
@@ -1424,7 +1424,7 @@
       }
       if (!hits.length) return null;
       hits.sort(function (x, y) { return x.depth - y.depth; });
-      return { e: hits[0], args: words.slice(1).join(' ') };
+      return { e: hits[0], args: parts[4] || '' };
     }
 
     /* the most plausible thing to run: a launcher first, root before sub-folders */
@@ -1444,10 +1444,11 @@
     }
 
     var startE = null, startArgs = '';
-    if (want) {
-      var hit = find(want, '');
-      if (hit && DOS_EXEC[hit.e.ext]) { startE = hit.e; startArgs = hit.args; }
-    }
+    commands.some(function(cmd){
+      var hit = find(cmd.line, cmd.dir);
+      if (!hit || !DOS_EXEC[hit.e.ext]) return false;
+      startE=hit.e; startArgs=hit.args; return true;
+    });
     /* a launcher that only says `cd GAME`: take the best executable in there */
     if (!startE && wantDir) {
       var dHit = find(wantDir, '');
@@ -1461,6 +1462,10 @@
     }
     if (!startE) startE = pickBest(keep.filter(function (e) { return DOS_EXEC[e.ext]; }));
 
+    if (selection && selection.run && keep.includes(selection.run) && selection.run!==startE) {
+      startE=selection.run;
+      startArgs='';
+    }
     /* v1.26: dosbox_pure cannot exec a name that is not plain 8.3 — measured, a
        9-character .COM answers "Illegal command", and a name with a space is cut
        at the space. The CD image may keep its long name (imgmount resolves it),
@@ -1484,7 +1489,7 @@
         notes.push('시작 파일 이름 줄임 ' + startE.base + ' → ' + nm);
         startE.base = nm;
         startE.out = full;
-        startE.name = full;
+        if (startE.data) startE.name = full;
       }
     }
 
@@ -1522,7 +1527,7 @@
 
     var cdE = null;
     if (wantCd) {
-      var cHit = find(wantCd, '');
+      var cHit = find('"'+wantCd+'"', '');
       /* named by the launcher's own mount line: that one is a disc whatever it
          weighs; anything found only by extension still has to pass cdReal */
       if (cHit && DOS_CD_EXT[cHit.e.ext] != null &&
@@ -1539,6 +1544,7 @@
       if (cdE && cdE.noTrack) notes.push('cue의 트랙 파일 없음 · ' + cdE.base);
     }
 
+    if (selection && selection.cd && keep.includes(selection.cd)) cdE=selection.cd;
     return { keep: keep, start: startE, args: startArgs, cd: cdE, notes: notes, hint: !!hintText };
   }
 
@@ -1668,7 +1674,23 @@
   var ISO_PVD = 40000;
 
   function hasFs(blob, e) {
-    if (!e || e.dataOff == null || e.method || !e.csize) return Promise.resolve(null);
+    if (!e || e.dataOff == null || !e.csize) return Promise.resolve(null);
+    if (e.method===8) {
+      // Only inflate the descriptor prefix, even for a 700 MB track.
+      var input=blob.slice(e.dataOff,e.dataOff+e.csize).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      var data=new Uint8Array(Math.min(ISO_PVD,e.usize)), used=0;
+      function more(){return input.read().then(function(r){
+        if (!r.done) {
+          var chunk=r.value.subarray(0,data.length-used);
+          data.set(chunk,used); used+=chunk.length;
+          if (used<data.length) return more();
+          input.cancel().catch(function(){});
+        }
+        return hasFs(new Blob([data]),{method:0,dataOff:0,csize:used});
+      });}
+      return more().catch(function(){return null;});
+    }
+    if (e.method) return Promise.resolve(null);
     var len = Math.min(e.csize, ISO_PVD);
     return blob.slice(e.dataOff, e.dataOff + len).arrayBuffer().then(function (b) {
       var u8 = new Uint8Array(b);
@@ -1840,24 +1862,60 @@
     });
   }
 
+  // Selection is confined to entries in this archive. Keep names as text.
+  function selectDos(entries,plan,rom) {
+    if (!id('pt-manual').checked || rom.choice) return Promise.resolve(rom.choice);
+    var dialog=id('pt-chooser');
+    if (!dialog.showModal) return Promise.resolve(null);
+    function choices(box,items,chosen){
+      box.replaceChildren(new Option('자동 선택'+(chosen?' · '+chosen.short:''),''));
+      items.forEach(function(e){box.add(new Option(e.short,String(entries.indexOf(e))));});
+      box.disabled=!items.length;
+      box.value='';
+    }
+    choices(id('pt-runfile'),plan.keep.filter(function(e){return DOS_EXEC[e.ext];}),plan.start);
+    choices(id('pt-image'),plan.keep.filter(function(e){
+      return DOS_CD_EXT[e.ext]!=null || (e.ext==='bin' && e.usize>=CD_MIN_IMG);
+    }),plan.cd);
+    return new Promise(function(resolve){
+      dialog.returnValue='';
+      dialog.onclose=function(){
+        dialog.onclose=null;
+        if(dialog.returnValue!=='run'){resolve(false);return;}
+        rom.choice={run:id('pt-runfile').value,cd:id('pt-image').value};
+        resolve(rom.choice);
+      };
+      dialog.showModal();
+    });
+  }
+
   function lightPatch(rom, mode) {
     var blob = rom.blob;
     bootStep('큰 도스 롬 살피는 중… (압축을 풀지 않고 목록만 읽습니다)');
     return readZipIndex(blob).then(function (entries) {
       /* the launcher's own autoexec.conf usually names the file to run */
-      var hintE = null;
-      entries.forEach(function (e) {
-        if (!hintE && /(^|\/)(dosbox|autoexec)\.conf$/i.test(String(e.name || ''))) hintE = e;
-      });
-      var hintP = hintE
-        ? localOffsets(blob, [hintE]).then(function () { return readEntryText(blob, hintE, 65536); })
-        : Promise.resolve(null);
+      var hints=entries.filter(function(e){
+        return /(^|[\\/])(dosbox|autoexec)\.conf$/i.test(e.name) && e.usize<=65536;
+      }).sort(function(a,b){
+        return Number(/autoexec\.conf$/i.test(b.name))-Number(/autoexec\.conf$/i.test(a.name));
+      }).slice(0,12);
+      var hintP=localOffsets(blob,hints).then(function(){
+        return Promise.all(hints.map(function(e){
+          return readEntryText(blob,e,65536).then(function(bytes){
+            if (!bytes) return '';
+            var txt=decodeName(bytes,false).replace(/^\uFEFF/,'');
+            var section=/^\s*\[autoexec\]\s*$/im.exec(txt);
+            if (section) return txt.slice(section.index+section[0].length).split(/^\s*\[/m)[0];
+            return /^\s*\[/m.test(txt) ? '' : txt;
+          });
+        }));
+      }).then(function(lines){return lines.join('\ncd \\\n');});
       /* v1.30 — the small launchers are read too, only to see whether one of them
          mounts a CD image by name (`imgmount d "disc.img" -t iso`): that is the
          one case where a small .img is a disc. Never used to pick the start file. */
       var mountEs = [];
       entries.forEach(function (e) {
-        if (mountEs.length >= 6 || e === hintE) return;
+        if (mountEs.length >= 6 || hints.indexOf(e)>=0) return;
         if (/\.(bat|cmd|conf)$/i.test(String(e.name || '')) && (e.usize || 0) <= 65536) mountEs.push(e);
       });
       var mountP = mountEs.length
@@ -1866,13 +1924,18 @@
               return readEntryText(blob, e, 65536).catch(function () { return null; });
             }));
           }).then(function (texts) {
-            return texts.map(function (b) { return b ? latin1Str(b) : ''; })
+            return texts.map(function (b) { return b ? decodeName(b,false) : ''; })
                         .filter(function (t) { return /imgmount/i.test(t || ''); }).join('\n');
           }).catch(function () { return ''; })
         : Promise.resolve('');
-      return Promise.all([hintP, mountP]).then(function (read) {
+      return Promise.all([hintP, mountP]).then(async function (read) {
         var hintBytes = read[0], mountText = read[1];
-        var plan = planDos(entries, hintBytes ? latin1Str(hintBytes) : '', false, mountText);
+        var plan = planDos(entries, hintBytes || '', false, mountText);
+        var selected=await selectDos(entries,plan,rom);
+        if (selected===false) return {cancelled:true};
+        if (selected && (selected.run || selected.cd)) {
+          plan=planDos(entries,hintBytes || '',false,mountText,{run:entries[selected.run],cd:entries[selected.cd]});
+        }
         if (!plan.keep.length) return { blob: null, reason: '압축 안에 쓸 수 있는 파일이 없습니다' };
 
         return localOffsets(blob, plan.keep).then(function () {
@@ -1936,6 +1999,7 @@
         });
       });
     }).then(function (res) {
+      if (res && res.cancelled) return null;
       if (!res || !res.blob) return rom;
       var f = new File([res.blob], rom.name, { type: 'application/zip' });
       return { sys: rom.sys, name: rom.name, blob: f, size: f.size, note: res.note, bare: res.bare };
@@ -1979,7 +2043,7 @@
       return readZipIndex(rom.blob).then(function (list) {
         var total = 0;
         list.forEach(function (e) { total += e.usize || 0; });
-        if (total > HEAVY_ZIP) return lightPatch(rom, mode);
+        if (id("pt-manual").checked || total > HEAVY_ZIP || list.some(function(e){return /\.(conf|cue|iso|mdf)$/i.test(e.name);})) return lightPatch(rom, mode);
         return smallDos(rom, mode);
       }).catch(function (e) {
         try { console.warn('[PA] 도스 롬 목록 읽기 실패 · 작은 파일 경로로', e); } catch (x) {}
@@ -2073,6 +2137,12 @@
           bootStep('롬을 코어에 넣었습니다 · 코어 부팅 중…');
           return null;
         }).catch(function (err) {
+          if (cur.blob && (cur.blob.size>67108864 || err.invalidArchive)) {
+            clearTimeout(st.bootTimer);
+            bootFail('디스크를 읽지 못했습니다',err.message || '파일 상태와 남은 저장 공간을 확인하세요.');
+            cur.blob=null;
+            return new Promise(function(){}); // EJS must not start a partial filesystem.
+          }
           console.info('[PA] stream 실패 → EJS', (err && err.message) || err);
           cur.blob = null;
           return orig.call(self);
@@ -2126,7 +2196,8 @@
     bootStep(window.crossOriginIsolated ? '에뮬레이터 코어 로딩 중… (스레드 사용 가능)' : '에뮬레이터 코어 로딩 중…');
     prepDos(st.src, st.dosMode).then(function (ready) {
       if (seq !== st.launchSeq) return;
-      startEmu(ready, fileName, sy, seq);
+      if (!ready) { eject(); return; }
+      startEmu(ready, ready.blob.name || fileName, sy, seq);
     });
   }
 
@@ -2230,14 +2301,16 @@
     try { M = window.EJS_emulator && window.EJS_emulator.Module; } catch (e) { M = null; }
     if (!M || !M.FS) return;
     var txt = '';
-    try { txt = new TextDecoder('latin1').decode(M.FS.readFile('/PA_CD.LOG')); } catch (e) { return; }
-    txt = String(txt || '');
-    if (!txt) return;
+    try { txt = new TextDecoder('latin1').decode(M.FS.readFile('/PA_CD.LOG')); } catch (e) {}
+    if (!txt) {
+      if ((tries||0)<3 && st.started) setTimeout(function(){cdCheck((tries||0)+1);},2000);
+      return;
+    }
     /* the log's own verdict decides, not an error line left by a first attempt
        that the second mount repaired (v1.34 — the readability test runs once,
        after every attempt, so exactly one PA-CD-OK or PA-CD-FAIL is in there) */
     var ok = /PA-CD-OK/i.test(txt);
-    var bad = CD_ERR.exec(txt);
+    var bad = CD_ERR.exec(txt) || /PA-CD-FAIL/i.exec(txt);
     if (ok) {
       try { console.info('[PA] CD 마운트 OK · 로그', txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
       return;
@@ -2289,7 +2362,7 @@
     if (!files || !files.length) return;
     if (files.length === 1) {
       var f = files[0];
-      var sid = sysFor(f.name) || st.sys;
+      var sid = st.sys==='psp' && /\.zip$/i.test(f.name) ? 'psp' : sysFor(f.name) || st.sys;
       st.sys = sid;
       launch({ sys: sid, name: f.name, blob: f, size: f.size });
       return;
@@ -2299,7 +2372,7 @@
     zipFiles(files, name).then(function (zip) {
       launch({ sys: st.sys, name: name, blob: zip, size: zip.size });
     }).catch(function () {
-      launch({ sys: st.sys, name: files[0].name, blob: files[0], size: files[0].size });
+      bootFail('파일 묶기 실패','모든 파일이 필요합니다. ZIP으로 묶어 다시 선택하세요.');
     });
   }
 
@@ -3034,6 +3107,7 @@
     id('pt-sys').value = st.sys;
 
     var q = new URLSearchParams(location.search);
+    id('pt-manual').checked = q.get('boot')==='pick';
     var want = q.get('sys');
     if (want && SYS[want]) { st.sys = want; id('pt-sys').value = want; }
 

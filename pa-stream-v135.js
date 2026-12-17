@@ -17,13 +17,9 @@
    matter how big the disc is. The only full-size copy left is the one the core
    itself needs to run the game.
 
-   A real Emscripten WORKERFS mount was measured first and is not possible here:
-   the EJS core bundles carry no WORKERFS/FileReaderSync and their createLazyFile
-   throws on the main thread ("Cannot do synchronous binary XHRs outside
-   webworkers"), and Chromium refuses responseType='arraybuffer' on a synchronous
-   XHR from a document. So a lazy filesystem cannot be mounted into these cores;
-   the archive has to be streamed into their MEMFS in one pass, which is what this
-   file does.
+   v1.38: large DOS, PSP and Saturn discs use a local Blob adapter with
+   a shared 8 MiB read cache when synchronous local ranges pass a byte probe.
+   The browser controls storage for an inflated Blob. Normal files use MEMFS.
 
    OPFS (Origin Private File System) is used as the staging store for big picks:
    the picked file is written to the browser's own disk storage in 4MB chunks
@@ -38,7 +34,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '137c';
+  var VERSION = '138';
   var SLICE = 4 * 1024 * 1024;        /* how much is read from disk at a time */
   var WRITE = 4 * 1024 * 1024;        /* how much is handed to the core FS at a time */
   var STAGE_MIN = 32 * 1024 * 1024;   /* picks this big are staged in OPFS first */
@@ -69,7 +65,7 @@
      staged in OPFS. */
   function wrapBlob(blob) {
     return {
-      size: blob.size,
+      blob: blob, size: blob.size,
       durable: false,
       name: blob.name || 'game',
       read: function (off, len) {
@@ -191,7 +187,7 @@
       last.staged = true;
       last.ms = Math.round(now() - t0);
       return {
-        size: file.size,
+        blob: file, size: file.size,
         durable: true,
         name: name,
         id: id,
@@ -218,12 +214,13 @@
     return src.read(src.size - tail, tail).then(function (t) {
       var dv = new DataView(t.buffer, t.byteOffset, t.byteLength), eocd = -1, i;
       for (i = t.length - 22; i >= 0 && i >= t.length - 66560; i--) {
-        if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+        if (dv.getUint32(i, true) === 0x06054b50 && i+22+dv.getUint16(i+20,true)===t.length) { eocd = i; break; }
       }
       if (eocd < 0) return { fail: 'zip 아님' };
       var count = dv.getUint16(eocd + 10, true), cdSize = u32(dv, eocd + 12), cdOff = u32(dv, eocd + 16);
       if (count === 0xffff || cdOff === 0xffffffff) return { fail: 'zip64' };
       if (!count) return { fail: '빈 zip' };
+      if (cdSize>67108864 || cdOff+cdSize>src.size) throw Error('ZIP 목록 크기 오류');
       return src.read(cdOff, cdSize).then(function (cd) {
         var d = new DataView(cd.buffer, cd.byteOffset, cd.byteLength), p = 0, list = [];
         while (p + 46 <= cd.length) {
@@ -246,11 +243,15 @@
               try { name = new TextDecoder('euc-kr').decode(nb); } catch (e3) { name = latin1(nb); }
             }
           }
+          if (flags & 1) throw Error('암호화된 ZIP을 먼저 풀어 주세요.');
+          name=name.replace(/\\/g,'/');
+          if (/(^|\/)\.\.(\/|$)|\x00/.test(name)) throw Error('잘못된 ZIP 경로');
           if (method !== 0 && method !== 8) return { fail: '압축방식 ' + method };
           if (csize === 0xffffffff || usize === 0xffffffff) return { fail: 'zip64' };
           list.push({ name: name, method: method, crc: crc, csize: csize, usize: usize, lho: lho });
           p += 46 + nl + el + cl;
         }
+        if (list.length!==count || p>cd.length) throw Error('ZIP 목록이 잘렸습니다.');
         return { entries: list };
       });
     });
@@ -262,6 +263,7 @@
       if (h.length < 30 || !(h[0] === 0x50 && h[1] === 0x4b && h[2] === 0x03 && h[3] === 0x04)) throw new Error('지역 헤더 오류');
       var nlen = h[26] | (h[27] << 8), xlen = h[28] | (h[29] << 8);
       e.dataOff = e.lho + 30 + nlen + xlen;
+      if (e.dataOff+e.csize>src.size || (e.method===0 && e.csize!==e.usize)) throw Error('ZIP 파일 크기 오류');
       return e;
     });
   }
@@ -282,14 +284,138 @@
     }
   }
 
-  var WBUF = null;
-  function writeStream(FS, path, stream, onBytes) {
+  // The core calls read() synchronously. Read local Blob ranges only, and
+  // enable this adapter only after a byte-for-byte browser capability check.
+  var PAGE = 128 * 1024, DISK_MIN = 24 * 1048576, checked;
+  function localRange(blob, start, length) {
+    var url = URL.createObjectURL(blob.slice(start,start+length));
+    try {
+      var req = new XMLHttpRequest();
+      req.open('GET',url,false);
+      req.overrideMimeType('text/plain; charset=x-user-defined');
+      req.send(null);
+      var raw = req.responseText;
+      if (req.status !== 200 || raw.length !== length) throw Error('디스크 부분 읽기 실패');
+      var bytes = new Uint8Array(length);
+      for (var i=0; i<length; i++) bytes[i]=raw.charCodeAt(i) & 255;
+      return bytes;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function canPage() {
+    if (checked !== undefined) return checked;
+    checked=false;
+    try {
+      var probe = Uint8Array.from({length:256},function(_,i){return i;});
+      var got = localRange(new Blob([probe]),0,256);
+      checked = got.every(function(v,i){return v===i;});
+    } catch (_) {}
+    return checked;
+  }
+  function discReader(FS, ejs, stats) {
+    var cache = new Map(), serial = 0, core='';
+    try { core=String(ejs.getCore()).toLowerCase(); } catch (_) {}
+    function eligible(path,size) {
+      if (size < DISK_MIN || size > 0x7fffffff || /[?&]pa=mem\b/.test(location.search)) return false;
+      if (!/^(dosbox_pure|ppsspp|yabause|mednafen_saturn|saturn)$/.test(core)) return false;
+      return /\.(iso|cso|chd|bin|img|mdf|pbp)$/i.test(path) && canPage();
+    }
+    function attach(path,blob) {
+      // Reject unsupported Blob types before changing the filesystem.
+      try { localRange(blob,0,16); localRange(blob,blob.size-16,16); }
+      catch (_) { return false; }
+      mkdirp(FS,path);
+      var st = FS.open(path,'w'), node=st.node;
+      FS.close(st);
+      if (!node || !node.stream_ops || typeof node.usedBytes !== 'number' || !node.node_ops) return false;
+      var id=++serial, dirty=new Map(), original=blob.size;
+      function page(k) {
+        var tag=id+':'+k;
+        if (dirty.has(k)) return dirty.get(k);
+        var bytes=cache.get(tag);
+        if (bytes) cache.delete(tag);
+        else {
+          var n=Math.min(PAGE,original-k*PAGE);
+          bytes=n>0 ? localRange(blob,k*PAGE,n) : new Uint8Array(PAGE);
+          stats.fetches++; stats.fetched+=Math.max(0,n);
+          if (cache.size>=64) cache.delete(cache.keys().next().value);
+        }
+        cache.set(tag,bytes);
+        stats.cachePages=cache.size;
+        return bytes;
+      }
+      function transfer(buf,off,len,pos,write) {
+        var end=write ? pos+len : Math.min(node.usedBytes,pos+len), start=pos;
+        while (pos<end) {
+          var k=Math.floor(pos/PAGE), at=pos%PAGE, n=Math.min(end-pos,PAGE-at);
+          var a=page(k);
+          if (write && !dirty.has(k)) {
+            var copy=new Uint8Array(PAGE); copy.set(a); a=copy;
+            dirty.set(k,a); cache.delete(id+':'+k);
+          }
+          if (write) a.set(buf.subarray(off,off+n),at);
+          else {
+            var part=a.subarray(at,at+n);
+            buf.set(part,off);
+            if (part.length<n) buf.fill(0,off+part.length,off+n);
+          }
+          pos+=n; off+=n;
+        }
+        if (write) node.usedBytes=Math.max(node.usedBytes,pos);
+        return pos-start;
+      }
+      var ops=node.stream_ops, attrs=node.node_ops;
+      node.usedBytes=original;
+      node.stream_ops=Object.assign({},ops,{
+        read:function(s,b,o,n,p){return transfer(b,o,n,p,false);},
+        write:function(s,b,o,n,p){return transfer(b,o,n,p,true);},
+        allocate:function(s,o,n){node.usedBytes=Math.max(node.usedBytes,o+n);}
+      });
+      // A truncation must not expose discarded bytes after a later extension.
+      node.node_ops=Object.assign({},attrs,{setattr:function(nd,attr){
+        if (attr.size!==undefined) {
+          var size=attr.size;
+          if (size<nd.usedBytes) {
+            original=Math.min(original,size);
+            dirty.forEach(function(a,k){
+              if(k*PAGE>=size)dirty.delete(k);
+              else if((k+1)*PAGE>size)a.fill(0,size%PAGE);
+            });
+            cache.clear();
+          }
+          nd.usedBytes=size;
+          attr=Object.assign({},attr); delete attr.size;
+        }
+        return attrs.setattr(nd,attr);
+      }});
+      stats.discBytes+=original;
+      return true;
+    }
+    return {eligible:eligible,attach:attach};
+  }
+
+  // Deflated images cannot seek until inflated. Spool to a browser-managed
+  // Blob, count actual output and stop if the advertised length is exceeded.
+  function imageBlob(src,e,progress) {
+    if (e.method===0) return Promise.resolve(src.blob.slice(e.dataOff,e.dataOff+e.csize));
+    var written=0;
+    var checkedStream=entryStream(src,e).pipeThrough(new TransformStream({
+      transform:function(chunk,controller){
+        written+=chunk.byteLength;
+        if (written>e.usize) throw Error('디스크 압축 해제 크기 초과');
+        progress(written);
+        controller.enqueue(chunk);
+      },
+      flush:function(){ if (written!==e.usize) throw Error('디스크 압축 해제 크기 불일치'); }
+    }));
+    return new Response(checkedStream).blob();
+  }
+
+  function writeStream(FS, path, stream, onBytes, buf, limit) {
     mkdirp(FS, path);
     var st = null;
     try { st = FS.open(path, 'w'); } catch (e) { return Promise.reject(e); }
     var reader = stream.getReader ? stream.getReader() : null;
-    if (!WBUF) WBUF = new Uint8Array(WRITE);
-    var buf = WBUF, fill = 0, pos = 0;
+    var fill = 0, pos = 0;
     var lastYield = now();   /* v1.36b — yield by time, not once per chunk */
     if (!reader) { try { FS.close(st); } catch (x) {} return Promise.reject(new Error('스트림 없음')); }
     function flush() {
@@ -307,6 +433,7 @@
           }
           var v = r.value, off = 0;
           try {
+            if (pos+fill+v.length>limit) throw Error("ZIP 압축 해제 크기 초과");
             while (off < v.length) {
               var n = Math.min(WRITE - fill, v.length - off);
               buf.set(v.subarray(off, off + n), fill);
@@ -402,7 +529,8 @@
       }
     });
     var out = supported !== null ? supported : names[0];
-    if (iso !== null && (sup('iso') || sup('cso') || sup('chd') || sup('elf'))) out = iso;
+    if ((core === 'yabause' || core === 'mednafen_saturn' || core === 'saturn') && cue && sel==='cue') out=cue;
+    else if (iso !== null && (sup('iso') || sup('cso') || sup('chd') || sup('elf'))) out = iso;
     else if (sup('cue') || sup('ccd') || sup('toc') || sup('m3u')) {
       if (cue !== null) out = cue;
       else {
@@ -461,6 +589,8 @@
     if (!HAS_DECOMP) return Promise.reject(new Error('이 브라우저에는 DecompressionStream 이 없습니다'));
     if (blob.size > 0x7fffffff) return Promise.reject(new Error('2GB 넘는 파일은 지원하지 않습니다'));
 
+    var stats=last={bytes:0,ms:0,staged:false,entries:0,discBytes:0,fetches:0,fetched:0,cachePages:0};
+    var reader=discReader(FS,ejs,stats);
     var name = opts.name || blob.name || 'game';
     var t0 = now(), wrote = 0, total = 0, lastYield = now(), lastUi = 0;
     var note = function (t) { if (opts.onStage) try { opts.onStage(t); } catch (e) {} };
@@ -482,6 +612,9 @@
             total = src.size;
             lastUi = 0;
             note('롬을 코어에 넣는 중… 0%');
+            if (reader.eligible(fn,src.size) && reader.attach('/'+fn,src.blob)) {
+              wrote=total; prog(total); return fn;
+            }
             return copyTo(FS, '/' + fn, src, 0, src.size, function (n) {
               prog(n);
               if (opts.onStage) {
@@ -505,7 +638,7 @@
                the CD's own tracks are all opened by the core by name */
             total = 0;
             jobs.forEach(function (e) { total += e.usize || e.csize; });
-            var made = [], i = 0;
+            var made = [], i = 0, workBuffer;
             lastYield = now(); lastUi = 0;
             function step() {
               if (i >= jobs.length) return Promise.resolve();
@@ -517,7 +650,7 @@
                  sum raced to 99% early on a large first entry. */
               var fileBase = wrote;
               return dataStart(src, e).then(function () {
-                return writeStream(FS, path, entryStream(src, e), function (n) {
+                function progress(n) {
                   var cur = fileBase + n;
                   prog(cur);
                   if (opts.onStage) {
@@ -527,8 +660,17 @@
                       note('롬 압축을 푸는 중… ' + Math.min(99, Math.round(100 * cur / (total || 1))) + '%' + (total > 1048576 ? ' · ' + Math.round(total / 1048576) + 'MB' : ''));
                     }
                   }
-                });
+                }
+                if (reader.eligible(path,e.usize) && (e.method===0 || typeof TransformStream==='function')) {
+                  return imageBlob(src,e,progress).then(function(file){
+                    if (reader.attach(path,file)) {progress(file.size); return file.size;}
+                    return copyTo(FS,path,wrapBlob(file),0,file.size,progress);
+                  });
+                }
+                if (!workBuffer) workBuffer=new Uint8Array(WRITE);
+                return writeStream(FS, path, entryStream(src, e), progress, workBuffer,e.usize);
               }).then(function (writtenBytes) {
+                if (writtenBytes!==e.usize) throw Error('압축 해제 크기 불일치 · '+e.name);
                 wrote = fileBase + writtenBytes;
                 prog(wrote);
                 made.push(e.name.replace(/^\/+/, ''));
@@ -549,8 +691,11 @@
       })
       .then(function (res) {
         if (res && res.fallback) return { fallback: res.fallback };
-        last.bytes = wrote; last.ms = last.ms || Math.round(now() - t0);
+        stats.bytes = wrote; stats.ms = stats.ms || Math.round(now() - t0);
         return { fileName: res };
+      }).catch(function(err){
+        if (err && /ZIP|압축|헤더/.test(err.message)) err.invalidArchive=true;
+        throw err;
       });
   }
 
@@ -560,6 +705,6 @@
     purge: purge,
     stageBlob: stageBlob,
     source: wrapBlob,
-    stats: function () { return { version: VERSION, sid: SID, staged: last.staged, stageMs: last.ms, entries: last.entries, opfs: HAS_OPFS }; }
+    stats: function () { return { version: VERSION, sid: SID, staged: last.staged, stageMs: last.ms, entries: last.entries, opfs: HAS_OPFS, discBytes:last.discBytes, fetched:last.fetched, fetches:last.fetches, cachePages:last.cachePages }; }
   };
 })();

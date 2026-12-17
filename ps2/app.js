@@ -165,7 +165,27 @@ function setKey(code, down, source) {
   if (before !== after) dispatchKey(code, after);
 }
 
+// Keep short menu taps visible across two Play! frame boundaries at low speed.
+// Count across the existing once-a-second stats reset. Never queue auto-presses.
+let previousFrames = 0;
+const taps = new Map();
+function frameNumber() {
+  try { return previousFrames + playModule.getFrames(); } catch { return NaN; }
+}
+function finishTap(id) {
+  const tap = taps.get(id);
+  if (!tap) return;
+  taps.delete(id);
+  cancelAnimationFrame(tap.raf);
+  clearTimeout(tap.timer);
+  setKey(tap.code, false, id);
+}
+function cancelTaps() {
+  for (const id of taps.keys()) finishTap(id);
+}
+
 function releaseAll() {
+  cancelTaps();
   for (const [code, sources] of holds) {
     if (sources.size === 0) continue;
     sources.clear();
@@ -179,6 +199,7 @@ function releaseAll() {
 }
 
 function releasePrefix(prefix) {
+  if (prefix === "touch:") cancelTaps();
   for (const [code, sources] of holds) {
     let removed = false;
     for (const source of [...sources]) {
@@ -210,14 +231,36 @@ function onKeyboard(event) {
 function bindHoldButton(button) {
   const code = button.dataset.code;
   const source = (id) => `touch:${code}:${id}`;
+  const protect = document.documentElement.hasAttribute("data-play-visitor") &&
+    ["Enter","KeyX","KeyZ","KeyS","KeyA"].includes(code);
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     try { button.setPointerCapture(event.pointerId); } catch (err) { /* already captured */ }
-    setKey(code, true, source(event.pointerId));
+    const id = source(event.pointerId);
+    // A new deliberate press supersedes a previous deferred release.
+    if (protect) for (const [key, tap] of taps) {
+      if (tap.code === code && (tap.released || key === id)) finishTap(key);
+    }
+    setKey(code, true, id);
+    if (protect) taps.set(id,{code, first:frameNumber(), until:performance.now()+180});
   });
-  const release = (event) => setKey(code, false, source(event.pointerId));
-  button.addEventListener("pointerup", release);
-  button.addEventListener("pointercancel", release);
+  function release(event) {
+    const id = source(event.pointerId), tap = taps.get(id);
+    if (!tap) return setKey(code, false, id);
+    if (event.type === "lostpointercapture" && tap.released) return;
+    if (event.type !== "pointerup") return finishTap(id);
+    tap.released = true;
+    function poll() {
+      if (taps.get(id) !== tap) return;
+      const elapsed = frameNumber() - tap.first;
+      if (!(elapsed < 2) || performance.now() >= tap.until) return finishTap(id);
+      tap.raf = requestAnimationFrame(poll);
+    }
+    tap.timer = setTimeout(() => finishTap(id), Math.max(0,tap.until-performance.now()));
+    poll();
+  }
+  for (const name of ["pointerup","pointercancel","lostpointercapture"])
+    button.addEventListener(name, release);
 }
 
 function bindStick(stick) {
@@ -531,6 +574,7 @@ async function startEmulator() {
     if (!playModule) return;
     try {
       const frames = playModule.getFrames();
+      previousFrames += frames;
       playModule.clearStats();
       const now = performance.now();
       const elapsed = Math.max(1,now-lastSample);

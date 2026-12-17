@@ -85,7 +85,7 @@
         window.pixelSound=setupSound(file);
       } catch { /* Retain original OpenAL if the optional module is unavailable. */ }
     }
-    await import("../ps2/app.js?v=8");
+    await import("../ps2/app.js?v=9");
     await window.__ps2.bootFile(file);
     document.getElementById("outputCanvas").focus();
   } catch(e) {
