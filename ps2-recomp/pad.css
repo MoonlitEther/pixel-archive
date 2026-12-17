@@ -111,3 +111,17 @@ html,body{height:100%;overflow:hidden}
   #stage{--bar:40px}
   #stage .stage-actions button{min-height:31px;padding:4px 8px}
 }
+
+#stage .stage-actions{gap:6px}
+#stage .stage-actions button{padding-inline:10px;white-space:nowrap}
+#stage #sound{color:#91e7c2}
+@media (max-width:360px){
+  #stage .stage-actions button{font-size:12px;padding-inline:7px}
+}
+@media(min-aspect-ratio:6/5){
+  #stage.has-pad .stage-actions{padding-inline:var(--rail);gap:4px}
+  #stage.has-pad .stage-actions button{font-size:clamp(10px,1.9vw,13px);padding-inline:6px}
+}
+@media(min-aspect-ratio:6/5) and (max-width:515px){
+  #stage.has-pad .stage-actions button{font-size:10px;padding-inline:3px}
+}

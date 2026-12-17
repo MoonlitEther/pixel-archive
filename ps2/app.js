@@ -505,20 +505,21 @@ async function startEmulator() {
   const playUrl = new URL("Play.js?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
   const visitor = document.documentElement.hasAttribute("data-play-visitor");
   const direct = visitor && window.pixelUseDirect;
-  const glue = await import(playUrl + (direct ? "&jit=7" : ""));
+  const glue = await import(playUrl + (direct ? "&jit=8" : ""));
   const Play = glue.default;
   if (visitor) statusEl.dataset.jit = glue.directJit ? "direct" : "stock";
   playModule = await Play({
     // The pinned VM grows to ~157 MiB before its first disc read. Avoid
     // repeated shared-memory growth while its six threads are starting.
     ...(direct ? {INITIAL_MEMORY: 168 * 1024 * 1024} : {}),
+    onSound: visitor ? window.pixelSound?.receive : undefined,
     wasmBinary: document.documentElement.hasAttribute("data-play-visitor") ? window.pixelPlayBinary : undefined,
     locateFile(path) {
       return new URL(path + "?v=" + encodeURIComponent(EMULATOR_VERSION), base).href;
     },
     // Worker entry points must share the page's cross-origin isolation policy.
     mainScriptUrlOrBlob: document.documentElement.hasAttribute("data-play-visitor")
-      ? new URL(direct ? "./play-worker.js?v=7" : "./stock-worker.js?v=7", location.href).href : playUrl,
+      ? new URL(direct ? "./play-worker.js?v=8" : "./stock-worker.js?v=7", location.href).href : playUrl,
     print: (...args) => onLog(args.join(" ")),
     printErr: (...args) => onLog(args.join(" ")),
   });

@@ -31,7 +31,7 @@ export async function layerHint(disc,pvd) {
 // Specialize the search start and optional EE clock ratio in a temporary copy of the pinned upstream
 // core. Keep Play!'s own signature check and second filesystem setup intact.
 // No generated binary, game or disc-derived data is published or persisted.
-export async function fastCore(url,lba,half=false) {
+export async function fastCore(url,lba,clock=100,sound=false) {
   if (!Number.isInteger(lba) || lba<0 || lba>0xffffff) return undefined;
   const r=await fetch(url);
   if (!r.ok) return undefined;
@@ -39,13 +39,31 @@ export async function fastCore(url,lba,half=false) {
   const digest=await crypto.subtle.digest("SHA-256",data);
   const hex=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join("");
   if (hex!==playHash) return undefined;
-  if (half) {
+  if (sound) {
+    // Play! d44bfa18 registers audio.spublockcount=100. Send 20 x 45
+    // stereo frames at a time (~20.4 ms). Keep the original sample clock.
+    const pref=[0x41,0xd2,0x19,0x41,0xe4,0,0x10,5];
+    if (pref.every((b,i)=>data[0x171f0d+i]===b))data[0x171f11]=0x94;
+  }
+  if (clock===50 || clock===75) {
     // CPS2VM::Reset sets EE numerator/denominator at offsets 312/316,
     // then calls ReloadFrameRateLimit, which recalculates IOP and audio timing.
-    // Change only that initial 1:1 to 1:2. Never change the frame counter.
+    // Change only that initial 1:1 to 1:2 or 3:4. Never change the frame counter.
     const init=[0x42,0x81,0x80,0x80,0x80,0x10,0x37,3,0xb8,2,0x20,0,0x10,0xed,7];
     if (!init.every((b,i)=>data[0x4d809+i]===b)) return undefined;
-    data[0x4d80e]=0x20;
+    // i64.const packs numerator (low word) and denominator (high word).
+    // Positive signed LEB128 needs a sixth byte for 4<<32. Use 3:4
+    // by writing the numerator and denominator at their two load sites
+    // in ReloadFrameRateLimit instead of expanding the initializer.
+    if (clock===50) data[0x4d80e]=0x20;
+    else {
+      const offsets=[0x4d9b1,0x4d9bd];
+      for (const [i,pos] of offsets.entries()) {
+        const load=[0x20,0,0x28,2,i ? 0xb8 : 0xbc,2];
+        if (!load.every((b,j)=>data[pos+j]===b)) return undefined;
+        data.set([0x41,i ? 3 : 4,1,1,1,1],pos);
+      }
+    }
   }
   if (!lba) return WebAssembly.validate(data) ? data : undefined;
   const off=0x1d7c3d;

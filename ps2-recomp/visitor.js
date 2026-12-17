@@ -3,7 +3,25 @@
 const sector = 2048, block = 128 * 1024;
 export function visitorDisc(disc) {
   const pages = new Map();
-  const metrics = {reads:0, waitMs:0, misses:0, bytes:0, error:""};
+  // Two decoded pages shared only with this session's Play! threads.
+  // A hit avoids both synchronous UI-thread calls (read and completion).
+  let shared=null;
+  try {
+    shared={tag:new Int32Array(new SharedArrayBuffer(16)),
+      pages:new Uint8Array(new SharedArrayBuffer(block*2))};
+  } catch { /* Use the async page cache alone. */ }
+  const metrics = {mainReads:0,waitMs:0,misses:0,bytes:0,error:"",
+    get hits(){return shared ? Atomics.load(shared.tag,0) : 0},
+    get reads(){return this.mainReads+this.hits}
+  };
+  function publish(index,bytes){
+    if(!shared || bytes.length!==block)return;
+    const slot=index&1;
+    if(Atomics.load(shared.tag,slot+1)===index+1)return;
+    Atomics.store(shared.tag,slot+1,0);
+    shared.pages.set(bytes,slot*block);
+    Atomics.store(shared.tag,slot+1,index+1);
+  }
   async function page(index) {
     const at = index*block, end = Math.min(at+block,disc.size);
     let entry = pages.get(index);
@@ -18,7 +36,7 @@ export function visitorDisc(disc) {
       if (pages.size >= 64) pages.delete(pages.keys().next().value);
     }
     pages.set(index,entry);
-    try { return await entry; }
+    try { const data=await entry; publish(index,data); return data; }
     catch (e) { pages.delete(index); metrics.error=e.message; throw e; }
   }
   async function read(at,end) {
@@ -27,7 +45,7 @@ export function visitorDisc(disc) {
     end = Math.min(disc.size,end);
     const started=performance.now();
     const out = new Uint8Array(Math.max(0,end-at));
-    metrics.reads++;
+    metrics.mainReads++;
     if (end-at===6 && at%sector===0 && disc.size>=2295104*sector) {
       metrics.scanAt=at;
     } else { metrics.scanAt=null; }
@@ -43,7 +61,7 @@ export function visitorDisc(disc) {
     return out;
   }
   return {
-    name:"disc.iso",size:disc.size,metrics,read,
+    name:"disc.iso",size:disc.size,metrics,read,shared,
     slice(start,end) { return {arrayBuffer:async () => (await read(start,end)).buffer}; }
   };
 }

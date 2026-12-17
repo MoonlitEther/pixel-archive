@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PIXEL ARCHIVE · Play!</title>
   <link rel="stylesheet" href="app.css">
-  <link rel="stylesheet" href="../ps2-recomp/pad.css?v=7">
+  <link rel="stylesheet" href="../ps2-recomp/pad.css?v=8">
   <style>
     body{background:#040509;padding:0}
     #hint{margin:1em;text-align:center}
@@ -25,12 +25,16 @@
   // this isolated player frame so closing a session can stop busy loops
   // immediately, even if the browser retains the detached frame for GC.
   const threads = new Set();
-  let closed=false;
+  let closed=false, readCache=null;
   window.Worker = class extends Worker {
     constructor(...args) {
       if (closed) throw Error("플레이어를 닫았습니다.");
       super(...args);
       threads.add(this);
+    }
+    postMessage(message,...args) {
+      if(readCache && message?.cmd==="load") message={...message,readCache};
+      super.postMessage(message,...args);
     }
     terminate() { threads.delete(this); super.terminate(); }
   };
@@ -40,6 +44,7 @@
     for (const thread of threads) thread.terminate();
     const canvas=document.getElementById("outputCanvas");
     if (window.__ps2?.module) canvas?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    window.pixelSound?.close();
     window.pixelPlayBinary=undefined;
   };
   addEventListener("pagehide",e=>{ if (!e.persisted) window.closeVisitor(); });
@@ -59,16 +64,28 @@
     stageEl.insertBefore(document.getElementById("overlay"),stageEl.querySelector(".stage-actions"));
     hint.hidden=true;
     parent.pixelVisitorReady(window);
-    if (file.layer || file.half || file.direct) {
-      const {fastCore}=await import(new URL("./dvd9.js?v=7",location.href));
+    if (file.layer || file.direct) {
+      const {fastCore}=await import(new URL("./dvd9.js?v=8",location.href));
       try {
-        window.pixelPlayBinary=await fastCore(new URL("emulator/Play.wasm?v=0.77-13-gd44bfa18",document.baseURI),file.layer,file.half);
+        window.pixelPlayBinary=await fastCore(new URL("emulator/Play.wasm?v=0.77-13-gd44bfa18",document.baseURI),file.layer,file.clock,file.direct);
         file.metrics.layerHint=!!(file.layer && window.pixelPlayBinary);
-        file.metrics.half=!!(file.half && window.pixelPlayBinary);
+        file.metrics.clock=window.pixelPlayBinary ? file.clock : 100;
       } catch { /* Keep the upstream scan on an unavailable optimization. */ }
     }
     window.pixelUseDirect=!!(file.direct && window.pixelPlayBinary);
-    await import("../ps2/app.js?v=7");
+    // Replacing the disc requires closing this player so an old cache can never be used.
+    addEventListener("drop",event=>{event.preventDefault();event.stopImmediatePropagation()},true);
+    if (window.pixelUseDirect) {
+      readCache=file.shared;
+      try {
+        const {setupSound}=await import(new URL("./sound.js?v=8",location.href));
+        const btn=document.createElement("button");
+        btn.id="sound";btn.hidden=true;btn.className="btn";
+        stageEl.querySelector(".stage-actions").append(btn);
+        window.pixelSound=setupSound(file);
+      } catch { /* Retain original OpenAL if the optional module is unavailable. */ }
+    }
+    await import("../ps2/app.js?v=8");
     await window.__ps2.bootFile(file);
     document.getElementById("outputCanvas").focus();
   } catch(e) {

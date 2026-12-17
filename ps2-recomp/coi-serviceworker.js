@@ -58,7 +58,7 @@ if (typeof window === 'undefined') {
     // Register the existing Wasm functions directly for Play!'s JIT. These
     // signatures match Play.wasm's exports and ui_js/Ps2VmJs.cpp exactly.
     // No per-instruction JS trampoline or i64 conversion for these helpers.
-    const directURL=new URL("../ps2/emulator/Play.js?v=0.77-13-gd44bfa18&jit=7",self.registration.scope).href;
+    const directURL=new URL("../ps2/emulator/Play.js?v=0.77-13-gd44bfa18&jit=8",self.registration.scope).href;
     const helpers={
         "_EmptyBlockHandler:vi":"Rc",
         "_MemoryUtils_GetByteProxy:iii":"Sc","_MemoryUtils_GetHalfProxy:iii":"Tc",
@@ -74,9 +74,16 @@ if (typeof window === 'undefined') {
         const text=await response.clone().text();
         const target="let wrappedFct=convertJsFunctionToWasm(fct,fctSig);";
         if(!text.includes(target)) return response;
+        const pcm="buf.frequency=freq;buf.audioBuf=audioBuf";
+        const tapped=text.replace(pcm,pcm+';if(format===4355 && audioBuf)Module["onSound"]?.(AL.currentCtx,audioBuf)');
         const code='let direct=wasmExports[('+JSON.stringify(helpers)+')[fctName+":"+fctSig]];'+
           'let wrappedFct=direct||convertJsFunctionToWasm(fct,fctSig);';
-        return new Response(text.replace("var pthreadPoolSize=2;","var pthreadPoolSize=6;").replace(target,()=>code)+"\nexport const directJit = true;\n",
+        // Bind the two pinned EM_ASM callbacks in this worker only. Fall
+        // through to Play!'s original proxy for every other request.
+        const proxy="if(ENVIRONMENT_IS_PTHREAD){return proxyToMainThread(0,emAsmAddr,sync,...args)}";
+        const fast=tapped.replace(proxy,
+          'if(ENVIRONMENT_IS_PTHREAD && self.readPlayPage){const result=self.readPlayPage(emAsmAddr,args,wasmMemory);if(result!==undefined)return result}'+proxy);
+        return new Response(fast.replace("var pthreadPoolSize=2;","var pthreadPoolSize=6;").replace(target,()=>code)+"\nexport const directJit = true;\n",
           {headers:{"Content-Type":"text/javascript; charset=utf-8","Cache-Control":"no-store"}});
     }
     async function resource(request) {
