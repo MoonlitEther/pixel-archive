@@ -963,7 +963,7 @@
       if (!n || n.slice(-1) === '/') { changed = true; continue; }         /* no dir entries */
       if (/(^|\/)\.\.?(\/|$)/.test(n)) { changed = true; continue; }
       if (/^(__MACOSX\/|\._)/i.test(n)) { changed = true; continue; }
-      if (/\.(url|lnk|ico)$/i.test(n)) { changed = true; continue; }
+      if (/\.(url|lnk)$/i.test(n)) { changed = true; continue; }
       list.push({ name: n, data: e.data, usize: e.usize || (e.data ? e.data.length : 0) });
     }
 
@@ -1421,7 +1421,7 @@
       if (!n || n.slice(-1) === '/') { dropped++; return; }
       if (/(^|\/)\.\.?(\/|$)/.test(n)) { dropped++; return; }
       if (/^(__MACOSX\/|\._)/i.test(n) || /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini)$/i.test(n)) { dropped++; return; }
-      if (/\.(url|lnk|ico)$/i.test(n)) { dropped++; return; }
+      if (/\.(url|lnk)$/i.test(n)) { dropped++; return; }
       if (/^dosbox\//i.test(n)) { dropped++; return; }
       if (/(^|\/)(dosbox|autoexec)\.conf$/i.test(n)) { dropped++; return; }
       e.short = n;
