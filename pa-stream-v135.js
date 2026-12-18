@@ -34,7 +34,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '139';
+  var VERSION = '140';
   var SLICE = 4 * 1024 * 1024;        /* how much is read from disk at a time */
   var WRITE = 4 * 1024 * 1024;        /* how much is handed to the core FS at a time */
   var STAGE_MIN = 32 * 1024 * 1024;   /* picks this big are staged in OPFS first */
@@ -290,16 +290,66 @@
   // enable this adapter only after a byte-for-byte browser capability check.
   // The DOS planner has already checked the local headers. Let the first
   // compressed disc inflate concurrently with loading the emulator core.
-  function prepareDisc(blob,items) {
-    if (typeof TransformStream!=='function' || !canPage() || /[?&]pa=mem\b/.test(location.search)) return;
-    var first=items.find(function(e){
-      return e.method===8 && e.usize>=DISK_MIN && e.usize<=0x7fffffff &&
-        /\.(iso|bin|mdf|img|chd)$/i.test(e.name);
+  // DOS only. Fill the final MEMFS backing store directly from the ZIP
+  // stream. No second image, grow/copy loop, or synchronous XHR per sector.
+  async function nativeImage(src,e,progress) {
+    var bytes;
+    try { bytes=new Uint8Array(e.usize); }
+    catch (_) { return imageBlob(src,e,progress); }
+    var input=entryStream(src,e).getReader(), used=0, start=now();
+    try {
+      for (;;) {
+        var chunk=await input.read();
+        if (chunk.done) break;
+        if (used+chunk.value.length>bytes.length) throw Error('디스크 압축 해제 크기 초과');
+        bytes.set(chunk.value,used);
+        used+=chunk.value.length;
+        if (now()-start>24) {
+          progress(used);
+          await new Promise(function(r){setTimeout(r,0);});
+          start=now();
+        }
+      }
+      if (used!==bytes.length) throw Error('디스크 압축 해제 크기 불일치');
+      return bytes;
+    } catch (err) {
+      input.cancel().catch(function(){});
+      throw err;
+    }
+  }
+
+  function prepareDisc(blob,items,economy) {
+    if (typeof TransformStream!=='function' || /[?&]pa=mem\b/.test(location.search)) return;
+    var ram=navigator.deviceMemory || 2;
+    var budget=(ram>=8?832:ram>=4?320:96)*1048576;
+    var total=items.reduce(function(n,e){return n+(e.usize||e.data?.byteLength||0);},0);
+    var native=!economy && total<=budget && !/[?&]disc=paged\b/.test(location.search);
+    if (!native && !canPage()) return;
+    var first;
+    items.forEach(function(e){
+      if (e.data || e.usize<DISK_MIN || e.usize>0x7fffffff ||
+          !/\.(iso|bin|mdf|img|chd)$/i.test(e.name)) return;
+      e.nativeDisc=native;
+      if (!first && (native || e.method===8)) first=e;
     });
     if (!first) return;
-    first.pending=imageBlob(wrapBlob(blob),first,function(n){
+    first.pending=(native?nativeImage:imageBlob)(wrapBlob(blob),first,function(n){
       if(first.report)first.report(n);
     }).catch(function(error){return {error:error};});
+  }
+
+  function mountNative(FS,path,bytes) {
+    mkdirp(FS,path);
+    var f=FS.open(path,'w');
+    try {
+      if (f.node && typeof f.node.usedBytes==='number' && 'contents' in f.node) {
+        f.node.contents=bytes;
+        f.node.usedBytes=bytes.length;
+      } else if (FS.write(f,bytes,0,bytes.length,0)!==bytes.length) {
+        throw Error('디스크 메모리 쓰기 실패');
+      }
+    } finally { FS.close(f); }
+    return bytes.length;
   }
 
   var PAGE = 128 * 1024, DISK_MIN = 24 * 1048576, checked;
@@ -605,7 +655,20 @@
     if (!HAS_DECOMP) return Promise.reject(new Error('이 브라우저에는 DecompressionStream 이 없습니다'));
     if (blob.size > 0x7fffffff) return Promise.reject(new Error('2GB 넘는 파일은 지원하지 않습니다'));
 
-    var stats=last={bytes:0,ms:0,staged:false,entries:0,discBytes:0,fetches:0,fetched:0,cachePages:0};
+    // EmulatorJS 4.2.3 populates the disc picker BEFORE setupSettingsMenu.
+    // With >1 image it re-selects the already mounted disc, tries to write
+    // allSettings.disk while allSettings is undefined and aborts startGame.
+    // Ignore just this initial echo. Keep later user disc changes intact.
+    if (!ejs.allSettings && typeof ejs.menuOptionChanged==='function' && !ejs.paDiskGuard) {
+      var changed=ejs.menuOptionChanged;
+      ejs.paDiskGuard=true;
+      ejs.menuOptionChanged=function(key,value){
+        if (key==='disk' && !this.allSettings) return;
+        return changed.apply(this,arguments);
+      };
+    }
+
+    var stats=last={bytes:0,ms:0,staged:false,entries:0,discBytes:0,ramBytes:0,fetches:0,fetched:0,cachePages:0};
     var reader=discReader(FS,ejs,stats);
     var name = opts.name || blob.name || 'game';
     var t0 = now(), wrote = 0, total = 0, lastYield = now(), lastUi = 0;
@@ -692,12 +755,18 @@
                     return b.byteLength;
                   });
                 }
-                if (reader.eligible(path,e.usize) && (e.method===0 || typeof TransformStream==='function')) {
-                  var disc=e.pending || imageBlob(src,e,progress);
+                if (e.nativeDisc || (reader.eligible(path,e.usize) && (e.method===0 || typeof TransformStream==='function'))) {
+                  var disc=e.pending || (e.nativeDisc?nativeImage:imageBlob)(src,e,progress);
                   e.report=progress;
                   return disc.then(function(file){
                     delete e.pending;delete e.report;
                     if (file.error) throw file.error;
+                    if (file instanceof Uint8Array) {
+                      stats.ramBytes+=mountNative(FS,path,file);
+                      stats.discBytes+=file.length;
+                      progress(file.length);
+                      return file.length;
+                    }
                     if (reader.attach(path,file)) {progress(file.size); return file.size;}
                     return copyTo(FS,path,wrapBlob(file),0,file.size,progress);
                   });
@@ -741,6 +810,6 @@
     purge: purge,
     stageBlob: stageBlob,
     source: wrapBlob,
-    stats: function () { return { version: VERSION, sid: SID, staged: last.staged, stageMs: last.ms, entries: last.entries, opfs: HAS_OPFS, discBytes:last.discBytes, fetched:last.fetched, fetches:last.fetches, cachePages:last.cachePages }; }
+    stats: function () { return { version: VERSION, sid: SID, staged: last.staged, stageMs: last.ms, entries: last.entries, opfs: HAS_OPFS, discBytes:last.discBytes, ramBytes:last.ramBytes, fetched:last.fetched, fetches:last.fetches, cachePages:last.cachePages }; }
   };
 })();

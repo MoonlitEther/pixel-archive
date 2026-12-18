@@ -1054,7 +1054,7 @@
         var ctext = latin1Str(cueFile.data);
         var ref = cueRef(ctext);
         if (!ref || !cueHas(list, ref)) {
-          var fixed = cuePatch(ctext, plan.keep);
+          var fixed = cuePatch(ctext, plan.keep, plan.cd);
           if (fixed.changed) {
             cueFile.data = latin1Bytes(fixed.text);
             changed = true;
@@ -1721,18 +1721,25 @@
     try { return new TextDecoder('euc-kr').decode(b); } catch (e) {}
     return s;
   }
-  function cueEntry(keep, ref) {
-    var b = cueName(String(ref || '')).split(/[\\/]/).pop().toLowerCase();
-    if (!b) return null;
-    var hit = null;
-    (keep || []).forEach(function (e) {
-      if (hit) return;
-      var sh = String((e.short || '').split('/').pop()).toLowerCase();
-      var ou = String((e.out || '').split('/').pop()).toLowerCase();
-      var ba = String(e.base || '').toLowerCase();
-      if (sh === b || ou === b || ba === b) hit = e;
+  // Resolve relative to this particular cue. Multi-disc games can have
+  // identically named tracks. Never silently take another disc's track.
+  function cueEntry(keep, ref, cue) {
+    var path=cueName(String(ref||'')).replace(/\\/g,'/').toLowerCase();
+    var name=path.split('/').pop();
+    if (!name) return null;
+    var candidates=(keep||[]).filter(function(e){
+      return [e.short,e.out,e.base].some(function(p){
+        return p && p.split('/').pop().toLowerCase()===name;
+      });
     });
-    return hit;
+    if (!cue || candidates.length<2) return candidates[0]||null;
+    var dir=cue.short.split('/').slice(0,-1);
+    path.split('/').forEach(function(p){
+      if (p==='..') dir.pop();
+      else if (p && p!=='.') dir.push(p);
+    });
+    return candidates.find(function(e){return e.short.toLowerCase()===dir.join('/').toLowerCase();}) ||
+      candidates.find(function(e){return inDirOf(e,cue);}) || null;
   }
 
   /* put the real track file's name into the cue's FILE lines, keeping every other
@@ -1741,17 +1748,20 @@
      a second track file (`FILE "캠퍼스02.BIN"`, aliased to F02.BIN in the archive)
      made dosbox_pure answer "Could not load image file" and mount an empty drive,
      which is exactly the screen where the game asks for its CD. */
-  function cuePatch(text, keep) {
+  function cuePatch(text, keep, cue) {
     var changed = 0;
     var out = String(text).replace(/(FILE\s+)("[^"\r\n]*"|\S+)/gi, function (m, head, ref) {
       var q = ref.charAt(0) === '"';
       var cur = q ? ref.slice(1, -1) : ref;
-      var hit = cueEntry(keep, cur);
+      var hit = cueEntry(keep, cur, cue);
       if (!hit) return m;
-      var b = cueName(cur).split(/[\\/]/).pop().toLowerCase();
-      if (String(hit.base || '').toLowerCase() === b) return m;
-      changed += 1;
-      return head + (q ? '"' + hit.base + '"' : hit.base);
+      var from=cue && cue.dir ? cue.dir.split('/') : [];
+      var to=(hit.out || hit.base).split('/');
+      while (from.length && from[0]===to[0]) {from.shift();to.shift();}
+      var target=from.map(function(){return '..';}).concat(to).join('/');
+      if (target===cur) return m;
+      changed++;
+      return head + (q || /\s/.test(target) ? '"'+target+'"' : target);
     });
     return { text: out, changed: changed };
   }
@@ -1809,8 +1819,8 @@
       /* the track the cue's own first FILE line names is the one the core reads
          as track 1; a FILE that names nothing in the archive makes the whole cue
          unmountable, so the image is then mounted on its own */
-      if (refs.length) track = cueEntry(plan.keep, refs[0]);
-      for (i = 0; i < refs.length; i++) if (!cueEntry(plan.keep, refs[i])) missing = true;
+      if (refs.length) track = cueEntry(plan.keep, refs[0], cue);
+      for (i = 0; i < refs.length; i++) if (!cueEntry(plan.keep, refs[i], cue)) missing = true;
       if (!track) track = cueTrack(plan.keep, cue);
     }
     var raws = [];
@@ -2001,6 +2011,14 @@
         if (selected && (selected.run || selected.cd)) {
           plan=planDos(entries,hintBytes || '',false,mountText,{run:entries[selected.run],cd:entries[selected.cd]});
         }
+        // Standalone raw BIN data tracks are not always shipped with a CUE.
+        // Do not mistake an ordinary game resource for a CD.
+        if (!plan.cd) {
+          var bins=plan.keep.filter(function(e){return e.ext==='bin' && e.usize>=CD_MIN_IMG;});
+          for (var bin of bins.sort(function(a,b){return b.usize-a.usize;}).slice(0,8)) {
+            if (await hasFs(blob,bin)) {plan.cd=bin;break;}
+          }
+        }
         if (!plan.keep.length) return { blob: null, reason: '압축 안에 쓸 수 있는 파일이 없습니다' };
 
         return Promise.resolve().then(function () {
@@ -2016,6 +2034,9 @@
             : Promise.resolve('');
           return cP.then(function (ctext) {
             return chooseDisc(blob, plan, ctext).then(function (mount) {
+              if (mount && st.compat && mount.kind==='cue' && mount.altPath) {
+                mount={kind:'raw',path:mount.altPath,altPath:mount.path};
+              }
               if (mount) plan.mount = mount;
               if (!isCue || !ctext) return null;
               var fixed = cuePatch(ctext, plan.keep);
@@ -2033,7 +2054,7 @@
             var conf = mode !== 'bat';
             // /data, /dev etc. are Emscripten directories. DOS searches case
             // insensitively, so a pack with DATA/ would enter the wrong folder.
-            if (conf && plan.keep.some(function(e){return /^(data|home|proc|dev|tmp|shader)(\/|$)/i.test(e.out);}))
+            if (conf && (plan.cd || st.compat || plan.keep.some(function(e){return /^(data|home|proc|dev|tmp|shader)(\/|$)/i.test(e.out);})))
               plan.root='PAGAME';
             var text = dosConf(plan, mode);
             var items = [{ name: conf ? 'DOSBOX.CONF' : 'DOSBOX.BAT', data: new TextEncoder().encode(text) }];
@@ -2054,7 +2075,7 @@
               });
             });
             if(plan.root) items.slice(1).forEach(function(e){e.name=plan.root+'/'+e.name;});
-            var direct=!STREAM_OFF && window.PA_STREAM?.version==='139' &&
+            var direct=!STREAM_OFF && window.PA_STREAM?.version==='140' &&
               items.every(function(e){return e.data || e.method===0 || e.method===8;});
             var out=blob;
             if (!direct) {
@@ -2187,6 +2208,7 @@
           return orig.call(self);
         }
         cur.used = true;
+        if (self.getCore()==='dosbox_pure') st.phase='ZIP 읽기';
         return window.PA_STREAM.mount(self, cur.blob, {
           name: cur.name, items:cur.items,
           onStage: function (t) { if (cur.onStage) cur.onStage(t); },
@@ -2198,6 +2220,34 @@
             return orig.call(self);
           }
           self.fileName = r.fileName;
+          if (self.getCore()==='dosbox_pure') {
+            st.phase='게임 시작';
+            // EJS swallows exceptions from callMain and shows a generic error.
+            var main=self.Module.callMain;
+            var fail=self.startGameError, event=self.callEvent;
+            // The stock failure menu and exit event both call WASM exports.
+            // They cannot safely run when callMain itself failed to initialize.
+            self.startGameError=function(message){
+              if (!self.paInitFailed) return fail.apply(self,arguments);
+              self.failedToStart=true;
+              if (window.EJS_emulator===self && st.running) onEmuError(message);
+            };
+            self.callEvent=function(name){
+              if (!(self.paInitFailed && name==='exit')) return event.apply(self,arguments);
+            };
+            self.Module.callMain=function(){
+              st.phase='도스 코어 실행';
+              try {
+                var result=main.apply(this,arguments);
+                st.phase='화면·소리 초기화';
+                return result;
+              } catch(err) {
+                self.paInitFailed=true;
+                st.detail=String(err?.message||err).slice(0,96);
+                throw err;
+              }
+            };
+          }
           try { self.config.gameUrl = 'game'; } catch (e) {}
           bootStep('롬을 코어에 넣었습니다 · 코어 부팅 중…');
           return null;
@@ -2237,8 +2287,10 @@
     stopFps();
     /* the rom as the user gave it stays here: a retry must start from it again,
        not from the archive this page already rewrote */
-    st.src = (alt && st.src) ? st.src : { sys: rom.sys, name: rom.name, blob: rom.blob, size: rom.size };
-    st.dosMode = alt ? 'bat' : 'conf';
+    st.src={sys:rom.sys,name:rom.name,blob:rom.blob,size:rom.size,choice:rom.choice};
+    st.compat=sy.id==='dos' && (!!alt || new URLSearchParams(location.search).get('mode')==='compat');
+    st.phase='코어 준비'; st.detail=''; st.cdStatus='';
+    st.dosMode='conf';
     st.altTried = !!alt;
     id('pt-sys').value = sy.id;
     id('pt-idle').hidden = true;
@@ -2282,7 +2334,12 @@
     window.EJS_color = ACCENT;
     window.EJS_volume = 0.6;
     window.EJS_defaultOptions = { 'virtual-gamepad': 'disabled' };
-    window.EJS_onGameStart = function () { onStarted(); };
+    window.EJS_disableLocalStorage=!!st.compat;
+    if (st.compat) {
+      window.EJS_defaultOptions.dosbox_pure_cycles='13400';
+      window.EJS_defaultOptions.dosbox_pure_memory_size='32';
+    }
+    window.EJS_onGameStart = function () { if (seq===st.launchSeq && st.running) onStarted(); };
     window.EJS_onSaveState = function () {};
     window.EJS_emulator = null;
 
@@ -2299,7 +2356,7 @@
       }
     }, wait);
 
-    if (rom.items) window.PA_STREAM.prepareDisc(rom.blob,rom.items);
+    if (rom.items) window.PA_STREAM.prepareDisc(rom.blob,rom.items,st.altTried);
     hookStream({
       blob: rom.blob, name: fileName, items:rom.items,
       onStage: function (t) { bootStep(t); },
@@ -2307,7 +2364,7 @@
     });
     loadScript(CDN + 'loader.js').then(function () {
       hookCompression(UNZIP_LOCAL);
-      watchCanvas(0);
+      watchCanvas(0,seq);
       watchEmuError(seq);
       if (rom.size > 64 * 1024 * 1024) {
         bootStep('롬 데이터 준비 중… ' + Math.round(rom.size / 1048576) + 'MB · 코어 준비 중');
@@ -2328,27 +2385,43 @@
     setTimeout(function () { watchEmuError(seq); }, 350);
   }
 
+  // A failed threaded core can retain the heap and workers. Pass the
+  // original File once through IndexedDB, then start in a fresh document.
+  async function freshDos(alt) {
+    var key='retry-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),function(n){return n.toString(16).padStart(2,'0');}).join(''), seq=++st.launchSeq;
+    st.running=false;
+    clearTimeout(st.bootTimer);
+    bootShow(alt?'호환 모드로 다시 시작합니다':'다시 시작합니다','도스 코어 초기화 중…');
+    try {
+      await dbPut('handoff',Object.assign({},st.src,{id:key,retry:alt}));
+      if (seq!==st.launchSeq) {await dbDel('handoff',key);return;}
+      var dest=new URL(location.href);
+      dest.searchParams.set('retry',key);
+      location.replace(dest.href);
+    } catch (_) {
+      if (seq===st.launchSeq) bootFail('다시 시작할 공간이 부족합니다', '창을 닫고 호환 모드에서 ZIP을 다시 선택하세요. '+st.phase+' · '+st.detail);
+    }
+  }
+
   function onEmuError(txt) {
     if (st.started) return;
     clearTimeout(st.bootTimer);
     var dos = st.rom && st.rom.sys === 'dos';
-    if (dos && !st.altTried && st.src) {
-      /* DOSBox Pure gave up on the archive as it was opened; try the other way
-         of starting it once before telling the player it failed */
-      osd('이 방식으로는 실행되지 않아 한 번 더 시도합니다…', true);
-      setTimeout(function () { launch(st.src, true); }, 150);
+    if (dos && !st.compat && st.src && (st.detail || /Failed to start game|시작.*실패/i.test(txt))) {
+      freshDos(true);
       return;
     }
     st.running = false;
-    bootFail('이 게임을 실행하지 못했습니다',
-      '에뮬레이터가 게임을 시작하지 못했습니다 (' + txt + '). 다른 zip으로 시도해 보시고, 계속되면 알려 주세요.');
+    var detail=(st.compat?'호환 모드 · ':'')+st.phase+' · '+(st.detail||txt);
+    var file=(st.rom?.note||'').split(' · ').filter(function(n){return /^(시작 파일|CD 이미지)/.test(n);});
+    bootFail('이 게임을 실행하지 못했습니다',dos ? [detail].concat(file).join(' · '):txt);
   }
 
-  function watchCanvas(n) {
+  function watchCanvas(n,seq) {
+    if (seq!==st.launchSeq || !st.running || st.started) return;
     var c = document.querySelector('#pt-game canvas');
-    if (c && c.width > 0 && !st.started) { onStarted(); return; }
-    if (n > 400) return;
-    setTimeout(function () { watchCanvas(n + 1); }, 250);
+    if (c && c.width>0 && window.EJS_emulator?.started) { onStarted(); return; }
+    if (n < 400) setTimeout(function () { watchCanvas(n+1,seq); },250);
   }
 
   /* v1.26 — the conf leaves the CD mount's own output in PA_CD.LOG. Read it back
@@ -2364,14 +2437,15 @@
      failed read is looked at once more a few seconds later in case the mount or
      the retry only lands afterwards. */
   var CD_ERR = /(?:Could not load image file|Image file not found|Invalid file format|Unable to (?:open|load|mount|read))[^\r\n]*/i;
-  function cdCheck(tries) {
+  function cdCheck(tries,seq) {
+    if (seq!==st.launchSeq || !st.started) return;
     var M = null;
     try { M = window.EJS_emulator && window.EJS_emulator.Module; } catch (e) { M = null; }
     if (!M || !M.FS) return;
     var txt = '';
     try { txt = new TextDecoder('latin1').decode(M.FS.readFile(M.FS.analyzePath('/PAGAME/PA_CD.LOG').exists?'/PAGAME/PA_CD.LOG':'/PA_CD.LOG')); } catch (e) {}
     if (!txt) {
-      if ((tries||0)<3 && st.started) setTimeout(function(){cdCheck((tries||0)+1);},2000);
+      if ((tries||0)<3 && st.started) setTimeout(function(){cdCheck((tries||0)+1,seq);},2000);
       return;
     }
     /* the log's own verdict decides, not an error line left by a first attempt
@@ -2379,12 +2453,13 @@
        after every attempt, so exactly one PA-CD-OK or PA-CD-FAIL is in there) */
     var ok = /PA-CD-OK/i.test(txt);
     var bad = CD_ERR.exec(txt) || /PA-CD-FAIL/i.exec(txt);
+    st.cdStatus=ok?'D 드라이브 정상':bad?'D 드라이브 오류':'CD 확인 중';
     if (ok) {
       try { console.info('[PA] CD 마운트 OK · 로그', txt.replace(/\r\n/g, ' | ').slice(0, 200)); } catch (e) {}
       return;
     }
     if (bad) {
-      if ((tries || 0) < 1) { setTimeout(function () { cdCheck((tries || 0) + 1); }, 3500); return; }
+      if ((tries || 0) < 1) { setTimeout(function () { cdCheck((tries || 0) + 1,seq); }, 3500); return; }
       try { console.warn('[PA] CD 마운트 실패', txt.replace(/\r\n/g, ' | ')); } catch (e) {}
       osd('CD 이미지를 D:로 걸지 못했습니다 · ' + bad[0] +
           ' · 게임이 CD를 찾고 있다면 CD 이미지가 들어 있는 zip으로 다시 시도해 주세요', true);
@@ -2411,7 +2486,7 @@
         osd('도스 롬에서 시작 파일을 찾지 못했습니다 · 화면의 프롬프트에 dir 을 쳐 보세요', true);
       }, 2600);
     } else if (st.rom && st.rom.sys === 'dos') {
-      setTimeout(cdCheck, 2400);
+      setTimeout(cdCheck, 2400,0,st.launchSeq);
     }
     id('pt-idle').hidden = true;
     id('pt-stage').hidden = false;
@@ -2465,10 +2540,11 @@
   }
 
   /* ---------------- handoff from 06 PLAY ---------------- */
-  function takeHandoff() {
-    return dbGet('handoff', 'handoff').then(function (rec) {
+  function takeHandoff(key) {
+    key=key||'handoff';
+    return dbGet('handoff', key).then(function (rec) {
       if (!rec || !rec.blob) return null;
-      return dbDel('handoff', 'handoff').then(function () { return rec; });
+      return dbDel('handoff', key).then(function () { return rec; });
     }).catch(function () { return null; });
   }
 
@@ -3043,6 +3119,13 @@
 
   function openQuick() {
     if (!st.running) return;
+    id('pt-speed').hidden=!isDos();
+    if (isDos()) {
+      var stats=window.PA_STREAM?.stats();
+      var media=stats?.ramBytes?'CD 메모리':stats?.discBytes?'CD 부분 읽기':'';
+      var cycles=st.emu?.allSettings?.dosbox_pure_cycles || 'auto';
+      id('pt-speed').textContent=['도스 속도 전환',cycles==='auto'?'자동':cycles,media,st.cdStatus].filter(Boolean).join(' · ');
+    }
     id('pt-quick').hidden = false;
     renderFps();
     if (!st.paused) { st.paused = true; try { st.emu && st.emu.pause(); } catch (e) {} }
@@ -3054,6 +3137,16 @@
     renderFps();
   }
   function quickAction(q) {
+    if (q==='speed' && isDos()) {
+      var e=st.emu, key='dosbox_pure_cycles', old=e.allSettings[key]||'auto';
+      var next=old==='auto'?'13400':old==='13400'?'26800':'auto';
+      try {
+        e.changeSettingOption(key,next,true);
+        e.gameManager.setVariable(key,next);
+        osd('도스 속도 · '+(next==='auto'?'자동':next+' 사이클')+' · 이번 실행에만 적용',false);
+      } catch (_) { osd('고급 설정에서 도스 속도를 변경하세요.',false); }
+      closeQuick();return;
+    }
     if (q === 'resume') { closeQuick(); return; }
     if (q === 'restart') { try { st.emu.gameManager.restart(); } catch (e) {} closeQuick(); return; }
     if (q === 'save') { saveState(); closeQuick(); return; }
@@ -3112,7 +3205,7 @@
     });
     id('pt-full').addEventListener('click', function (e) { e.stopPropagation(); toggleFull(); });
     id('pt-exit').addEventListener('click', function (e) { e.stopPropagation(); toggleFull(); });
-    id('pt-retry').addEventListener('click', function (e) { e.stopPropagation(); if (st.src) launch(st.src); else if (st.rom) launch(st.rom); });
+    id('pt-retry').addEventListener('click', function (e) { e.stopPropagation(); if (st.src && st.src.sys==='dos' && window.EJS_emulator) freshDos(false); else if (st.src) launch(st.src); else if (st.rom) launch(st.rom); });
     id('pt-boot-x').addEventListener('click', function (e) { e.stopPropagation(); bootHide(); });
     id('pt-lib').addEventListener('click', function (e) {
       var b = e.target.closest('[data-lib]');
@@ -3190,11 +3283,18 @@
     var name = q.get('name') || '';
     if (name) id('pt-idle-h').textContent = name;
 
-    takeHandoff().then(function (rec) {
+    var retry=q.get('retry');
+    if (retry && !/^retry-[a-f0-9]{32}$/.test(retry)) retry=null;
+    if (retry) {
+      var clean=new URL(location.href);
+      clean.searchParams.delete('retry');
+      history.replaceState(null,'',clean.href);
+    }
+    takeHandoff(retry).then(function (rec) {
       if (rec && rec.blob) {
         bootShow('06 PLAY에서 넘어온 롬을 여는 중…', rec.name || 'game');
         if (rec.sys && SYS[rec.sys]) { st.sys = rec.sys; id('pt-sys').value = rec.sys; }
-        setTimeout(function () { launch({ sys: rec.sys || st.sys, name: rec.name, blob: rec.blob, size: rec.size }); }, 60);
+        setTimeout(function () { launch({ sys: rec.sys || st.sys, name: rec.name, blob: rec.blob, size: rec.size,choice:rec.choice },!!rec.retry); }, 60);
       } else {
         id('pt-idle').hidden = false;
       }
