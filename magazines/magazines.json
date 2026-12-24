@@ -1,6 +1,90 @@
 {
- "updated": "2026-12-08",
+ "updated": "2026-12-24",
  "magazines": [
+  {
+   "id": "gamechamp-1993-01",
+   "title": "게임챔프 1993년 1월호",
+   "subtitle": "통권 2호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-01",
+   "pages": 165,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-01/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1334,
+   "bytes": 49773837
+  },
+  {
+   "id": "gamechamp-1992-12",
+   "title": "게임챔프 1992년 12월 창간호",
+   "subtitle": "창간호 (통권 1호)",
+   "publisher": "GAMECHAMP",
+   "date": "1992-12",
+   "pages": 163,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1992-12/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1315,
+   "bytes": 44862214
+  },
+  {
+   "id": "gamechamp-1992-12-bonus",
+   "title": "게임챔프 1992년 12월 창간호 부록",
+   "subtitle": "창간 특별부록 · 베스트 게임 완전 공략집",
+   "publisher": "GAMECHAMP",
+   "date": "1992-12",
+   "pages": 116,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1992-12-bonus/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1397,
+   "bytes": 34250061
+  },
+  {
+   "id": "netpower-2000-01",
+   "title": "Net Power 2000년 1월호",
+   "subtitle": "창간 4호",
+   "publisher": "NET POWER",
+   "date": "2000-01",
+   "pages": 260,
+   "cover": "001.jpg",
+   "dir": "magazines/netpower-2000-01/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1331,
+   "bytes": 72206861
+  },
+  {
+   "id": "netpower-1999-12",
+   "title": "Net Power 1999년 12월호",
+   "subtitle": "창간 3호",
+   "publisher": "NET POWER",
+   "date": "1999-12",
+   "pages": 362,
+   "cover": "001.jpg",
+   "dir": "magazines/netpower-1999-12/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1324,
+   "bytes": 99567950
+  },
+  {
+   "id": "netpower-1999-11",
+   "title": "Net Power 1999년 11월호",
+   "subtitle": "창간 2호",
+   "publisher": "NET POWER",
+   "date": "1999-11",
+   "pages": 254,
+   "cover": "001.jpg",
+   "dir": "magazines/netpower-1999-11/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1321,
+   "bytes": 72037108
+  },
   {
    "id": "netpower-1999-10",
    "title": "Net Power 1999년 10월호",
@@ -8,12 +92,12 @@
    "publisher": "NET POWER",
    "date": "1999-10",
    "pages": 233,
-   "cover": "001.webp",
+   "cover": "001.jpg",
    "dir": "magazines/netpower-1999-10/",
-   "format": "webp",
+   "format": "jpg",
    "width": 978,
    "height": 1368,
-   "bytes": 30767818
+   "bytes": 64622612
   }
  ]
 }
