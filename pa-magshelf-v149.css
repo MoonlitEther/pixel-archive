@@ -1,0 +1,187 @@
+/* PIXEL ARCHIVE — 자료실 잡지 서가 v1.49 (pa-magshelf-v149.css)
+   pa-magshelf-v149.js 전용. index.html에서 <link> 한 줄로 불러온다.
+   v1.38 뷰어(pa-magv-v138.js/css)는 건드리지 않고, #mtabMag 안의 목록만 서가형 그리드로 바꾼다.
+   이 파일과 pa-magshelf-v149.js를 지우고 index.html의 연결 3줄을 되돌리면 v1.48 목록으로 돌아간다. */
+
+.ms-shelf { display: block; }
+
+/* ── 상단 필터 바 ── */
+.ms-bar {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px; margin: 0 0 18px;
+  background: linear-gradient(180deg, #0f1618, #0b1012);
+  border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(156, 251, 113, .05);
+}
+.ms-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ms-label {
+  font: 10px/1 monospace; letter-spacing: .16em; color: var(--muted);
+  text-transform: uppercase; margin-right: 2px;
+}
+.ms-chips { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.ms-chip {
+  appearance: none; -webkit-appearance: none;
+  display: inline-flex; align-items: center; gap: 5px;
+  background: #0d1416; border: 1px solid #32423f; color: var(--ink);
+  border-radius: 999px; padding: 7px 12px; margin: 0;
+  font: 700 12.5px/1 inherit; letter-spacing: -.01em; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.ms-chip b { font: 700 11px/1 monospace; color: var(--muted); font-weight: 700; }
+.ms-chip:hover { border-color: var(--accent); color: var(--accent); }
+.ms-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ms-chip.on {
+  background: #16321f; border-color: var(--accent); color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent), 0 0 0 1px rgba(156, 251, 113, .16);
+}
+.ms-chip.on b { color: var(--ink); }
+
+.ms-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  background: #080c0e; border: 1px solid #32423f; border-radius: 999px;
+}
+.ms-seg button {
+  appearance: none; -webkit-appearance: none;
+  background: transparent; border: 0; border-radius: 999px;
+  color: var(--muted); padding: 6px 11px; margin: 0;
+  font: 700 12px/1 inherit; letter-spacing: -.01em; cursor: pointer; white-space: nowrap;
+  transition: color .15s ease, background .15s ease;
+}
+.ms-seg button b { font: 700 10px/1 monospace; opacity: .7; margin-left: 3px; }
+.ms-seg button:hover { color: var(--accent); }
+.ms-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ms-seg button.on {
+  background: #16321f; color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(156, 251, 113, .38);
+}
+.ms-seg button.on b { color: var(--ink); opacity: .9; }
+
+.ms-toggle {
+  appearance: none; -webkit-appearance: none;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #0d1416; border: 1px solid #32423f; color: var(--muted);
+  border-radius: 999px; padding: 6px 11px; margin: 0;
+  font: 700 12px/1 inherit; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.ms-toggle::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%;
+  background: #3a4a47; box-shadow: none; flex: 0 0 auto;
+}
+.ms-toggle:hover { border-color: var(--accent); color: var(--accent); }
+.ms-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ms-toggle.on {
+  background: #16321f; border-color: var(--accent); color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.ms-toggle.on::before { background: var(--accent); box-shadow: 0 0 6px rgba(156, 251, 113, .75); }
+
+.ms-count { margin-left: auto; font: 11px/1.2 monospace; color: var(--muted); white-space: nowrap; }
+
+/* ── 연도 묶음 ── */
+.ms-body { display: block; }
+.ms-year { margin: 0 0 20px; }
+.ms-year:last-child { margin-bottom: 0; }
+.ms-year-head {
+  display: flex; align-items: center; gap: 9px; margin: 0 0 11px; padding: 0 0 7px;
+  border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.2; letter-spacing: -.01em; color: var(--ink);
+}
+.ms-year-head::before {
+  content: ""; width: 4px; height: 14px; border-radius: 1px; background: var(--accent);
+  box-shadow: 0 0 8px rgba(156, 251, 113, .45); flex: 0 0 auto;
+}
+.ms-year-head i { font: normal 11px monospace; color: var(--muted); }
+
+/* ── 서가 그리드 ── */
+.ms-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 14px; align-items: start; }
+
+.ms-card { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.ms-card-btn {
+  appearance: none; -webkit-appearance: none;
+  display: flex; flex-direction: column; gap: 9px; width: 100%;
+  padding: 9px 9px 10px; margin: 0; text-align: left; font: inherit; color: var(--ink);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.ms-card-btn:hover, .ms-card-btn:focus-visible {
+  border-color: var(--accent); transform: translateY(-3px); outline: none;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, .5), 0 0 0 1px rgba(156, 251, 113, .28);
+}
+.ms-card-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ms-card-btn:active { transform: translateY(-1px); }
+
+.ms-cover {
+  position: relative; display: block; width: 100%;
+  background: #070b0c; border: 1px solid #223033; border-radius: 4px; overflow: hidden;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .55);
+}
+.ms-cover img {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+  object-fit: cover; pointer-events: none;
+  -webkit-user-select: none; user-select: none; -webkit-user-drag: none;
+}
+/* 책등 느낌의 왼쪽 그라데이션 */
+.ms-cover::after {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .6), rgba(255, 255, 255, .07) 55%, transparent);
+}
+.ms-badge {
+  position: absolute; z-index: 1; font: 700 8.5px/1 monospace; letter-spacing: .1em;
+  padding: 4px 5px; border-radius: 2px; pointer-events: none; white-space: nowrap;
+}
+.ms-badge-type { left: 6px; top: 6px; color: var(--muted); background: rgba(8, 12, 14, .84); border: 1px solid rgba(166, 184, 181, .45); }
+.ms-badge-type.is-bonus { color: #1b0c13; background: var(--orange); border-color: transparent; }
+.ms-badge-series { right: 6px; top: 6px; color: var(--accent); background: rgba(8, 12, 14, .84); border: 1px solid rgba(156, 251, 113, .45); }
+
+.ms-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0 1px; }
+.ms-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 13.5px; font-weight: 700; line-height: 1.32; letter-spacing: -.01em; color: var(--ink);
+}
+.ms-sub { display: block; font-size: 11px; line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-meta { display: block; font: 11px/1.25 monospace; color: var(--accent); letter-spacing: .02em; }
+
+/* v1.38c 호환: 뷰어가 닫힐 때 카드에 붙는 이어보기·책갈피 캡션(직계 자식으로 붙는다) */
+.ms-card > .magv-progress-note {
+  display: block; margin: 6px 0 0; padding: 3px 6px; text-align: center;
+  font: 10.5px/1.3 monospace; color: var(--accent);
+  border: 1px dashed #58674b; border-radius: 4px; background: rgba(156, 251, 113, .05);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── 빈 결과 ── */
+.ms-empty {
+  grid-column: 1 / -1; text-align: center; padding: 34px 16px;
+  border: 1px dashed var(--line); border-radius: 8px; background: rgba(15, 22, 24, .6);
+}
+.ms-empty strong { display: block; font-size: 15px; margin-bottom: 6px; }
+.ms-empty p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.ms-empty .ms-reset { margin: 0 auto; }
+
+/* ── 반응형 ── */
+@media (max-width: 1100px) {
+  .ms-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .ms-bar { padding: 10px 10px; gap: 7px; margin-bottom: 14px; }
+  .ms-row { gap: 6px; }
+  .ms-label { display: none; }
+  .ms-chip { padding: 6px 10px; font-size: 12px; }
+  .ms-seg button { padding: 6px 9px; font-size: 11.5px; }
+  .ms-toggle { padding: 6px 9px; font-size: 11.5px; }
+  .ms-count { margin-left: auto; font-size: 10.5px; }
+  .ms-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .ms-year { margin-bottom: 16px; }
+  .ms-year-head { font-size: 14px; }
+  .ms-card-btn { padding: 7px 7px 9px; gap: 7px; }
+  .ms-title { font-size: 12.5px; }
+  .ms-sub { font-size: 10px; }
+  .ms-meta { font-size: 10px; }
+  .ms-badge { font-size: 8px; padding: 3px 4px; }
+  .ms-card > .magv-progress-note { font-size: 9.5px; padding: 2px 4px; }
+}
+
+@media print {
+  .ms-shelf { display: none !important; }
+}
