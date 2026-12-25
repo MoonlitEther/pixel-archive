@@ -1,6 +1,20 @@
 {
- "updated": "2026-12-24",
+ "updated": "2026-12-25",
  "magazines": [
+  {
+   "id": "gamechamp-1993-02",
+   "title": "게임챔프 1993년 2월호",
+   "subtitle": "통권 3호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-02",
+   "pages": 154,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-02/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1322,
+   "bytes": 45121758
+  },
   {
    "id": "gamechamp-1993-01",
    "title": "게임챔프 1993년 1월호",
@@ -14,6 +28,34 @@
    "width": 978,
    "height": 1334,
    "bytes": 49773837
+  },
+  {
+   "id": "gamechamp-1993-01-special",
+   "title": "게임챔프 1993년 1월호 특별부록",
+   "subtitle": "연말특별부록 2 · 베스트 게임 완전 공략집",
+   "publisher": "GAMECHAMP",
+   "date": "1993-01",
+   "pages": 81,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-01-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1390,
+   "bytes": 25441441
+  },
+  {
+   "id": "gamechamp-1993-01-bonus",
+   "title": "게임챔프 1993년 1월호 별책부록",
+   "subtitle": "연말특별부록 3 · 나이트 건담 이야기 3 — 전설의 기사단 —",
+   "publisher": "GAMECHAMP",
+   "date": "1993-01",
+   "pages": 40,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-01-bonus/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1534,
+   "bytes": 12473070
   },
   {
    "id": "gamechamp-1992-12",
