@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-25",
+ "updated": "2026-12-26",
  "magazines": [
+  {
+   "id": "gamechamp-1993-02-special",
+   "title": "게임챔프 1993년 2월호 특별부록",
+   "subtitle": "특별부록 1 · 베스트 게임 완전 공략집 — 화이널 환타지 V · 중장기병 발켄 · 랜드스토커 · 아랑전설 II",
+   "publisher": "GAMECHAMP",
+   "date": "1993-02",
+   "pages": 82,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-02-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1400,
+   "bytes": 28053992
+  },
+  {
+   "id": "gamechamp-1993-03",
+   "title": "게임챔프 1993년 3월호",
+   "subtitle": "통권 4호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-03",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-03/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1369,
+   "bytes": 47067249
+  },
+  {
+   "id": "gamechamp-1993-03-special",
+   "title": "게임챔프 1993년 3월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 베어너클 II · 화이널 환타지 V · 란마 1/2 · 아랑전설 2",
+   "publisher": "GAMECHAMP",
+   "date": "1993-03",
+   "pages": 102,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-03-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1403,
+   "bytes": 32184424
+  },
   {
    "id": "gamechamp-1993-02",
    "title": "게임챔프 1993년 2월호",
