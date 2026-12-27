@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-26",
+ "updated": "2026-12-27",
  "magazines": [
+  {
+   "id": "gamechamp-1993-04",
+   "title": "게임챔프 1993년 4월호",
+   "subtitle": "통권 5호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-04",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-04/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1308,
+   "bytes": 46390194
+  },
+  {
+   "id": "gamechamp-1993-04-special",
+   "title": "게임챔프 1993년 4월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 로맨싱 사가 · 포폴러스 2 · 돗지탄팡 · 캡틴 츠바시 2 · 혼두라 스피리트 III · 렘파트 · 유럽전선 · 마지 바다의 나디아",
+   "publisher": "GAMECHAMP",
+   "date": "1993-04",
+   "pages": 98,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-04-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1384,
+   "bytes": 32994001
+  },
+  {
+   "id": "gamechamp-1993-05",
+   "title": "게임챔프 1993년 5월호",
+   "subtitle": "통권 6호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-05",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-05/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1337,
+   "bytes": 47257929
+  },
   {
    "id": "gamechamp-1993-02-special",
    "title": "게임챔프 1993년 2월호 특별부록",
