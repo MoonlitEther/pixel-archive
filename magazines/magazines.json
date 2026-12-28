@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-27",
+ "updated": "2026-12-28",
  "magazines": [
+  {
+   "id": "gamechamp-1993-05-special",
+   "title": "게임챔프 1993년 5월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 드래곤볼 Z 초무투전 · 메탈 펙스 · 스타 폭스 · 이스 III · 다운타운 열혈물어 · 사신 드락소스 · 마징사가 · 란마 ½",
+   "publisher": "GAMECHAMP",
+   "date": "1993-05",
+   "pages": 98,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-05-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1353,
+   "bytes": 33609974
+  },
+  {
+   "id": "gamechamp-1993-06",
+   "title": "게임챔프 1993년 6월호",
+   "subtitle": "통권 7호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-06",
+   "pages": 144,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-06/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1328,
+   "bytes": 46485793
+  },
+  {
+   "id": "gamechamp-1993-07",
+   "title": "게임챔프 1993년 7월호",
+   "subtitle": "통권 8호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-07",
+   "pages": 146,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-07/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1335,
+   "bytes": 46670791
+  },
   {
    "id": "gamechamp-1993-04",
    "title": "게임챔프 1993년 4월호",
