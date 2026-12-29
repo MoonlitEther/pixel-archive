@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-28",
+ "updated": "2026-12-29",
  "magazines": [
+  {
+   "id": "gamechamp-1993-08",
+   "title": "게임챔프 1993년 8월호",
+   "subtitle": "통권 9호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-08",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-08/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1309,
+   "bytes": 48575664
+  },
+  {
+   "id": "gamechamp-1993-08-special",
+   "title": "게임챔프 1993년 8월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 스트리트 화이터 2 터보 · 전설의 오우거 배틀 · 실버사가 II · 최강의 7인 · 마이티 화이널 화이트 · 아랑전설 2",
+   "publisher": "GAMECHAMP",
+   "date": "1993-08",
+   "pages": 98,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-08-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1345,
+   "bytes": 32398817
+  },
+  {
+   "id": "gamechamp-1993-09",
+   "title": "게임챔프 1993년 9월호",
+   "subtitle": "통권 10호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-09",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-09/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1330,
+   "bytes": 48015292
+  },
   {
    "id": "gamechamp-1993-05-special",
    "title": "게임챔프 1993년 5월호 특별부록",
