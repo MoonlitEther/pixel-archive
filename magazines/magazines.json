@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-29",
+ "updated": "2026-12-30",
  "magazines": [
+  {
+   "id": "gamechamp-1993-09-special",
+   "title": "게임챔프 1993년 9월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 성검전설 2 · 슈퍼마리오 컬렉션 · 제3차 슈퍼로봇대전 · 드래곤 퀘스트 IV · 더 슈퍼시노비 II · NHX 어택초퍼",
+   "publisher": "GAMECHAMP",
+   "date": "1993-09",
+   "pages": 98,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-09-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1392,
+   "bytes": 32807363
+  },
+  {
+   "id": "gamechamp-1993-10",
+   "title": "게임챔프 1993년 10월호",
+   "subtitle": "통권 11호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-10",
+   "pages": 146,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-10/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1342,
+   "bytes": 49973980
+  },
+  {
+   "id": "gamechamp-1993-10-special",
+   "title": "게임챔프 1993년 10월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 성검전설 2 · 소드 월드 SFC · 드래곤볼Z 외전 · 천지를 먹다 2 · 로켓 나이트 어드벤처 · 데저트 스트라이커 · 랑그리사",
+   "publisher": "GAMECHAMP",
+   "date": "1993-10",
+   "pages": 98,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-10-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1390,
+   "bytes": 34871642
+  },
   {
    "id": "gamechamp-1993-08",
    "title": "게임챔프 1993년 8월호",
