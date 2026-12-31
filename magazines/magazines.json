@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-30",
+ "updated": "2026-12-31",
  "magazines": [
+  {
+   "id": "gamechamp-1993-11",
+   "title": "게임챔프 1993년 11월호",
+   "subtitle": "통권 12호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-11",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-11/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1324,
+   "bytes": 49235173
+  },
+  {
+   "id": "gamechamp-1993-11-special",
+   "title": "게임챔프 1993년 11월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 수제전기 · 알버트 오디세이 · 소닉 윙스 · 스트리트 화이터 II 플러스 · 샤이닝 포스 II · 별의 카비",
+   "publisher": "GAMECHAMP",
+   "date": "1993-11",
+   "pages": 100,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-11-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1384,
+   "bytes": 36101393
+  },
+  {
+   "id": "gamechamp-1993-12",
+   "title": "게임챔프 1993년 12월호",
+   "subtitle": "통권 13호",
+   "publisher": "GAMECHAMP",
+   "date": "1993-12",
+   "pages": 148,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-12/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1327,
+   "bytes": 51064429
+  },
   {
    "id": "gamechamp-1993-09-special",
    "title": "게임챔프 1993년 9월호 특별부록",
