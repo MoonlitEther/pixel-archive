@@ -1,6 +1,48 @@
 {
- "updated": "2026-12-31",
+ "updated": "2027-01-01",
  "magazines": [
+  {
+   "id": "gamechamp-1993-12-special",
+   "title": "게임챔프 1993년 12월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 란마 1/2 · 에스트 폴리스 전기 · 톨네코의 대모험 · 3×3 아이즈 · 샤이닝 포스 2 · 록맨 6 · 아랑전설 II",
+   "publisher": "GAMECHAMP",
+   "date": "1993-12",
+   "pages": 114,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1993-12-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1381,
+   "bytes": 44024239
+  },
+  {
+   "id": "gamechamp-1994-01",
+   "title": "게임챔프 1994년 1월호",
+   "subtitle": "통권 14호",
+   "publisher": "GAMECHAMP",
+   "date": "1994-01",
+   "pages": 147,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1994-01/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1346,
+   "bytes": 49338904
+  },
+  {
+   "id": "gamechamp-1994-01-special",
+   "title": "게임챔프 1994년 1월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 이스 IV · 솔스티스 2 · 초시공요새 마크로스 · 로맨싱 사가 2 · 드래곤 퀘스트 I·II · 한국 프로야구",
+   "publisher": "GAMECHAMP",
+   "date": "1994-01",
+   "pages": 115,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1994-01-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1389,
+   "bytes": 43026564
+  },
   {
    "id": "gamechamp-1993-11",
    "title": "게임챔프 1993년 11월호",
