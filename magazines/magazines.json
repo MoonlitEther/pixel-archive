@@ -1,6 +1,48 @@
 {
- "updated": "2027-01-01",
+ "updated": "2027-01-02",
  "magazines": [
+  {
+   "id": "gamechamp-1994-02",
+   "title": "게임챔프 1994년 2월호",
+   "subtitle": "통권 15호",
+   "publisher": "GAMECHAMP",
+   "date": "1994-02",
+   "pages": 145,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1994-02/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1344,
+   "bytes": 47285043
+  },
+  {
+   "id": "gamechamp-1994-02-special",
+   "title": "게임챔프 1994년 2월호 특별부록",
+   "subtitle": "베스트 게임 완전 공략집 — 드래곤볼 Z 초무투전 2 · 환타시스타 · 소닉 & 테일스 · 호혈사 일족 · 사무라이 쇼다운 · 이스 IV",
+   "publisher": "GAMECHAMP",
+   "date": "1994-02",
+   "pages": 101,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1994-02-special/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1381,
+   "bytes": 34691893
+  },
+  {
+   "id": "gamechamp-1994-03",
+   "title": "게임챔프 1994년 3월호",
+   "subtitle": "통권 16호",
+   "publisher": "GAMECHAMP",
+   "date": "1994-03",
+   "pages": 145,
+   "cover": "001.jpg",
+   "dir": "magazines/gamechamp-1994-03/",
+   "format": "jpg",
+   "width": 978,
+   "height": 1347,
+   "bytes": 47900754
+  },
   {
    "id": "gamechamp-1993-12-special",
    "title": "게임챔프 1993년 12월호 특별부록",
